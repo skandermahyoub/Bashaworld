@@ -1,0 +1,522 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ * 
+ * ALBASHA WORLD - Unified Retail & Operations Data Model
+ */
+
+export type StoreId = 'shisha' | 'vape' | 'perfume' | 'boutique' | 'pets';
+
+export interface Store {
+  id: StoreId;
+  nameAr: string;
+  nameEn: string;
+  slug: string;
+  tagline: string;
+  description: string;
+  coverImage: string;
+  accentColor: string;
+  accentBg: string;
+  accentBorder: string;
+  badge: string;
+  iconName: string;
+  active: boolean;
+  order: number;
+}
+
+export interface Category {
+  id: string;
+  storeId: StoreId;
+  nameAr: string;
+  nameEn: string;
+  slug: string;
+  icon?: string;
+  order: number;
+}
+
+export interface Brand {
+  id: string;
+  storeId: StoreId;
+  name: string;
+  logo?: string;
+}
+
+export interface ProductVariant {
+  id: string;
+  productId: string;
+  title: string;
+  sku: string;
+  barcode: string;
+  price: number;
+  costPrice: number;
+  stock: number;
+  image?: string;
+  attributes: Record<string, string>; // e.g. { 'الحجم': '50ml', 'اللون': 'أسود' }
+}
+
+export interface CustomAttributeDefinition {
+  id: string;
+  storeId?: StoreId | 'all';
+  nameAr: string;
+  key: string;
+  type: 'text' | 'select' | 'number';
+  options?: string[]; // for select type
+  required?: boolean;
+}
+
+export interface DynamicAttributes {
+  // Store dynamic & user-defined custom attributes dictionary
+  [key: string]: any;
+  // Perfume
+  volume?: string;
+  perfumeSize?: string;
+  concentration?: string;
+  perfumeConcentration?: string;
+  scentFamily?: string;
+  scentNotes?: string;
+  originCountry?: string;
+  gender?: string;
+  
+  // Vape
+  wattage?: string;
+  coilResistance?: string;
+  batteryCapacity?: string;
+  nicotineStrength?: string;
+  puffCount?: string;
+
+  // Pets
+  animalType?: string;
+  petAgeRange?: string;
+  petWeight?: string;
+  petUsageType?: string;
+
+  // Shisha
+  shishaType?: string;
+  shishaHeight?: string;
+  shishaMaterial?: string;
+  hoseCount?: number;
+  flavorOrigin?: string;
+
+  // Boutique
+  boutiqueMaterial?: string;
+  occasion?: string;
+  dimensions?: string;
+  color?: string;
+  size?: string;
+}
+
+export interface Product {
+  id: string;
+  nameAr: string;
+  nameEn?: string;
+  description: string;
+  shortDescription: string;
+  mainImage: string;
+  gallery: string[];
+  storeId: StoreId;
+  categoryId: string;
+  subCategoryId?: string;
+  brand: string;
+  sku: string;
+  barcode: string;
+  sellingPrice: number;
+  costPrice: number;
+  comparePrice?: number;
+  stock: number;
+  minStockThreshold: number;
+  allowBackorder?: boolean;
+  storageLocation?: string;
+  unit: string;
+  status: 'active' | 'draft' | 'archived';
+  featured: boolean;
+  bestseller: boolean;
+  isNew: boolean;
+  showOnHome?: boolean;
+  availableForOrder?: boolean;
+  showPrice?: boolean;
+  showAddToCart?: boolean;
+  sortOrder?: number;
+  tags: string[];
+  variants?: ProductVariant[];
+  dynamicAttributes?: DynamicAttributes;
+  seo?: {
+    slug?: string;
+    metaTitle?: string;
+    metaDescription?: string;
+  };
+}
+
+export type InventoryMovementType = 
+  | 'sale' 
+  | 'online_order' 
+  | 'purchase' 
+  | 'return' 
+  | 'adjustment' 
+  | 'damage' 
+  | 'transfer' 
+  | 'stock_count';
+
+export interface InventoryMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  variantId?: string;
+  type: InventoryMovementType;
+  quantity: number; // positive (added) or negative (deducted)
+  beforeStock: number;
+  afterStock: number;
+  reason: string;
+  userName: string;
+  date: string;
+  referenceId?: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  area?: string;
+  ordersCount: number;
+  totalSpent: number;
+  averageOrderValue: number;
+  lastOrderDate?: string;
+  preferredStoreId?: StoreId;
+  loyaltyPoints: number;
+  tier: 'bronze' | 'silver' | 'gold' | 'vip';
+  walletBalance: number;
+  notes?: string;
+  tags: string[];
+  createdAt: string;
+}
+
+export type OrderStatus = 
+  | 'pending' 
+  | 'confirmed' 
+  | 'preparing' 
+  | 'ready' 
+  | 'assigned' 
+  | 'out_for_delivery' 
+  | 'delivered' 
+  | 'cancelled' 
+  | 'returned' 
+  | 'partially_returned' 
+  | 'refunded';
+
+export interface OrderItem {
+  productId: string;
+  variantId?: string;
+  nameAr: string;
+  storeId: StoreId;
+  quantity: number;
+  unitPrice: number;
+  costPrice: number;
+  totalPrice: number;
+  image?: string;
+}
+
+export interface OrderTimelineEvent {
+  status: OrderStatus;
+  timestamp: string;
+  userName: string;
+  note?: string;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  customerCity: string;
+  customerArea?: string;
+  customerNotes?: string;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  couponCode?: string;
+  shippingFee: number;
+  total: number;
+  status: OrderStatus;
+  paymentMethod: 'cash_on_delivery' | 'card' | 'bank_transfer' | 'wallet';
+  paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  timeline: OrderTimelineEvent[];
+  assignedDriverId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InvoiceItem {
+  productId: string;
+  variantId?: string;
+  nameAr: string;
+  storeId: StoreId;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  totalPrice: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  storeId: StoreId;
+  shiftId: string;
+  cashierName: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone?: string;
+  items: InvoiceItem[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  shippingFee?: number;
+  total: number;
+  paymentMethod: 'cash' | 'card' | 'bank_transfer' | 'wallet' | 'split';
+  paidAmount: number;
+  remainingAmount?: number;
+  changeAmount?: number;
+  notes?: string;
+  qrData: string;
+  barcode: string;
+  status: 'completed' | 'voided' | 'refunded';
+  date: string;
+  time: string;
+  createdAt: string;
+}
+
+export interface CashierShift {
+  id: string;
+  storeId: StoreId;
+  cashierId: string;
+  cashierName: string;
+  startTime: string;
+  endTime?: string;
+  openingCash: number;
+  expectedCash: number;
+  actualCash?: number;
+  difference?: number;
+  totalSales: number;
+  cashSales: number;
+  cardSales: number;
+  expensesTotal: number;
+  returnsTotal: number;
+  status: 'open' | 'closed';
+  notes?: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  company: string;
+  contactPerson: string;
+  phone: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  categories: string[];
+  paymentTerms: string;
+  notes?: string;
+  active: boolean;
+}
+
+export type PurchaseOrderStatus = 
+  | 'draft' 
+  | 'approved' 
+  | 'ordered' 
+  | 'partially_received' 
+  | 'received' 
+  | 'cancelled';
+
+export interface PurchaseOrderItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  cost: number;
+  receivedQty: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  supplierId: string;
+  supplierName: string;
+  storeId: StoreId;
+  items: PurchaseOrderItem[];
+  totalCost: number;
+  status: PurchaseOrderStatus;
+  expectedDelivery?: string;
+  paidAmount: number;
+  remainingAmount: number;
+  notes?: string;
+  createdAt: string;
+  receivedAt?: string;
+}
+
+export interface StockCountItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  barcode: string;
+  systemStock: number;
+  countedStock: number;
+  difference: number;
+  adjusted: boolean;
+}
+
+export interface StockCountSession {
+  id: string;
+  sessionNumber: string;
+  storeId: StoreId;
+  startedAt: string;
+  completedAt?: string;
+  status: 'in_progress' | 'approved' | 'rejected';
+  items: StockCountItem[];
+  conductedBy: string;
+  approvedBy?: string;
+  notes?: string;
+}
+
+export interface ReturnRecord {
+  id: string;
+  returnNumber: string;
+  referenceType: 'order' | 'invoice';
+  referenceId: string;
+  storeId: StoreId;
+  customerId?: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  reason: string;
+  condition: 'like_new' | 'opened' | 'damaged';
+  refundAmount: number;
+  refundMethod: 'cash' | 'card' | 'wallet' | 'exchange';
+  status: 'requested' | 'approved' | 'rejected' | 'received' | 'refunded' | 'completed';
+  returnedToInventory: boolean;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface DeliveryRecord {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  driverName: string;
+  driverPhone: string;
+  status: 'waiting' | 'assigned' | 'picked_up' | 'on_the_way' | 'delivered' | 'failed';
+  address: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryFee: number;
+  notes?: string;
+  updatedAt: string;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discountType: 'percentage' | 'fixed' | 'free_shipping';
+  discountValue: number;
+  minOrder: number;
+  maxDiscount?: number;
+  startDate: string;
+  endDate: string;
+  usageLimit: number;
+  timesUsed: number;
+  applicableStores?: StoreId[]; // empty means all stores
+  active: boolean;
+}
+
+export interface Offer {
+  id: string;
+  title: string;
+  storeId?: StoreId;
+  bannerImage?: string;
+  discountPercent: number;
+  type: 'flash_sale' | 'bundle' | 'category' | 'store';
+  badgeText: string;
+  startDate: string;
+  endDate: string;
+  active: boolean;
+}
+
+export interface Expense {
+  id: string;
+  title: string;
+  amount: number;
+  category: 'rent' | 'utilities' | 'packaging' | 'salaries' | 'maintenance' | 'hospitality' | 'other';
+  storeId: StoreId;
+  date: string;
+  notes?: string;
+  createdBy: string;
+}
+
+export type RoleName = 
+  | 'Owner' 
+  | 'Admin' 
+  | 'Store Manager' 
+  | 'Cashier' 
+  | 'Inventory Manager' 
+  | 'Sales' 
+  | 'Delivery' 
+  | 'Marketing';
+
+export interface UserPermission {
+  key: string;
+  labelAr: string;
+  category: string;
+  enabled: boolean;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: RoleName;
+  storeId?: StoreId; // if scoped to a specific store
+  active: boolean;
+  avatar?: string;
+}
+
+export interface AuditLog {
+  id: string;
+  userName: string;
+  userRole: string;
+  action: string;
+  entity: string;
+  oldValue?: string;
+  newValue?: string;
+  date: string;
+  time: string;
+  ipAddress?: string;
+}
+
+export interface AppSettings {
+  storeNameAr: string;
+  storeNameEn: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  address: string;
+  currency: string;
+  vatRate: number; // e.g. 15%
+  enableVat: boolean;
+  freeShippingThreshold: number;
+  defaultShippingFee: number;
+  loyaltyPointsRatio: number; // 1 point per X spent
+  loyaltyRedeemRatio: number; // X points = 1 currency unit
+  receiptFooterMessage: string;
+  demoMode: boolean;
+}
+
+export interface CartItem {
+  product: Product;
+  variant?: ProductVariant;
+  quantity: number;
+  selectedAttributes?: Record<string, string>;
+}

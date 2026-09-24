@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny-all security blanket
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Public test collection for initial setup connectivity test
+    match /test/{docId} {
+      allow read, write: if true;
+    }
+
+    // Products: Readable by all shoppers and POS cashiers; writable for catalog management
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if true; // Allows offline demo sync and cloud catalog updates
+    }
+
+    // Orders: Anyone can create a customer order, users and staff can view and track
+    match /orders/{orderId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+    }
+
+    // Invoices: Point of sale receipts recorded by cashiers
+    match /invoices/{invoiceId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+    }
+
+    // Customers: Shoppers directory and loyalty
+    match /customers/{customerId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Cashier Shifts
+    match /shifts/{shiftId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // App Global Settings
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Inventory Movements log
+    match /inventory_movements/{movementId} {
+      allow read: if true;
+      allow create: if true;
+    }
+  }
+}

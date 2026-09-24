@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "عالم الباشا | ALBASHA WORLD",
+  "short_name": "عالم الباشا",
+  "description": "منصة التجارة ونقاط البيع وإدارة المتاجر الخمسة: شيشة، فيب، عطور، بوتيك هدايا، وحيوانات أليفة.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#121214",
+  "background_color": "#0c0c0e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
