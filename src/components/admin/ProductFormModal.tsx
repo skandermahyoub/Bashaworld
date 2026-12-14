@@ -41,13 +41,16 @@ import {
   CustomAttributeDefinition,
 } from '../../types';
 import { StorageService } from '../../services/storage';
-import { optimizeImageFile } from '../../utils/imageOptimizer';
+import { uploadMediaFile } from '../../services/mediaService';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 
 interface ProductFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   productToEdit?: Product | null;
+  editingProduct?: Product | null;
+  initialStoreId?: StoreId;
   onProductSaved: (savedProduct: Product) => void;
 }
 
@@ -61,15 +64,110 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   isOpen,
   onClose,
   productToEdit,
+  editingProduct,
+  initialStoreId,
   onProductSaved,
 }) => {
-  const { stores, currentUser, showToast } = useApp();
+  // Support both prop conventions seamlessly
+  const activeProduct = productToEdit || editingProduct || null;
+  const { stores, currentUser, showToast, activeCurrency, settings } = useApp();
+  const { can } = useAuth();
+  const currencySymbol =
+    activeCurrency === 'SAR'
+      ? 'ر.س'
+      : activeCurrency === 'USD'
+      ? '$'
+      : settings?.currency || 'ر.ي';
+  const isStockOnlyMode = !!activeProduct && !can('products.edit') && can('products.stock');
 
   // Active Tab within modal for smooth organization
-  const [activeTab, setActiveTab] = useState<'basic' | 'media' | 'pricing' | 'variants' | 'attributes' | 'storefront'>('basic');
+  const [activeTab, setActiveTab] = useState<'basic' | 'media' | 'pricing' | 'variants' | 'attributes' | 'storefront'>(
+    isStockOnlyMode ? 'pricing' : 'basic'
+  );
 
   // Categories list
   const [categories, setCategories] = useState<Category[]>([]);
+
+  // Draft Product ID to prevent conflict with repeated saves
+  const [draftProductId, setDraftProductId] = useState<string>('');
+
+  // Guaranteed Unique SKU & Barcode Generator Helpers (checks both products & all variants)
+  const generateUniqueSku = () => {
+    const existingProducts = StorageService.getProducts();
+    const existingSkus = new Set<string>();
+    existingProducts.forEach((p) => {
+      if (p.sku) existingSkus.add(p.sku.toLowerCase().trim());
+      p.variants?.forEach((v) => {
+        if (v.sku) existingSkus.add(v.sku.toLowerCase().trim());
+      });
+    });
+    let candidate = '';
+    do {
+      const randPart = Math.floor(100000 + Math.random() * 900000);
+      candidate = `BSH-${randPart}`;
+    } while (existingSkus.has(candidate.toLowerCase()));
+    return candidate;
+  };
+
+  const generateUniqueBarcode = () => {
+    const existingProducts = StorageService.getProducts();
+    const existingBarcodes = new Set<string>();
+    existingProducts.forEach((p) => {
+      if (p.barcode) existingBarcodes.add(p.barcode.toLowerCase().trim());
+      p.variants?.forEach((v) => {
+        if (v.barcode) existingBarcodes.add(v.barcode.toLowerCase().trim());
+      });
+    });
+    let candidate = '';
+    do {
+      const randPart = Math.floor(100000000 + Math.random() * 900000000);
+      candidate = `628${randPart}`;
+    } while (existingBarcodes.has(candidate.toLowerCase()));
+    return candidate;
+  };
+
+  // Live Uniqueness Checkers for immediate user visual feedback
+  const checkSkuUniquenessLive = (candidateSku: string): { unique: boolean; conflictItem?: string } => {
+    const clean = candidateSku.trim().toLowerCase();
+    if (!clean) return { unique: true };
+    const products = StorageService.getProducts();
+    const excludeId = activeProduct?.id;
+    for (const p of products) {
+      if (excludeId && p.id === excludeId) continue;
+      if (p.sku && p.sku.toLowerCase().trim() === clean) {
+        return { unique: false, conflictItem: p.nameAr };
+      }
+      if (p.variants) {
+        for (const v of p.variants) {
+          if (v.sku && v.sku.toLowerCase().trim() === clean) {
+            return { unique: false, conflictItem: `${p.nameAr} (${v.title})` };
+          }
+        }
+      }
+    }
+    return { unique: true };
+  };
+
+  const checkBarcodeUniquenessLive = (candidateBarcode: string): { unique: boolean; conflictItem?: string } => {
+    const clean = candidateBarcode.trim().toLowerCase();
+    if (!clean) return { unique: true };
+    const products = StorageService.getProducts();
+    const excludeId = activeProduct?.id;
+    for (const p of products) {
+      if (excludeId && p.id === excludeId) continue;
+      if (p.barcode && p.barcode.toLowerCase().trim() === clean) {
+        return { unique: false, conflictItem: p.nameAr };
+      }
+      if (p.variants) {
+        for (const v of p.variants) {
+          if (v.barcode && v.barcode.toLowerCase().trim() === clean) {
+            return { unique: false, conflictItem: `${p.nameAr} (${v.title})` };
+          }
+        }
+      }
+    }
+    return { unique: true };
+  };
 
   // 1. Basic Info
   const [nameAr, setNameAr] = useState('');
@@ -99,7 +197,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [stock, setStock] = useState<number>(20);
   const [minStockThreshold, setMinStockThreshold] = useState<number>(5);
   const [allowBackorder, setAllowBackorder] = useState<boolean>(false);
-  const [storageLocation, setStorageLocation] = useState<string>('المستودع الرئيسي - الرياض');
+  const [storageLocation, setStorageLocation] = useState<string>('المستودع الرئيسي - عدن خور مكسر');
 
   // 4. Variants System
   const [hasVariants, setHasVariants] = useState<boolean>(false);
@@ -137,38 +235,110 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
+  // Field change handlers that immediately clear active errors
+  const handleNameArChange = (val: string) => {
+    setNameAr(val);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.nameAr;
+      return copy;
+    });
+    if (!slug) setSlug(val.toLowerCase().replace(/\s+/g, '-'));
+  };
+
+  const handleSkuChange = (val: string) => {
+    setSku(val);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.sku;
+      return copy;
+    });
+  };
+
+  const handleBarcodeChange = (val: string) => {
+    setBarcode(val);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.barcode;
+      return copy;
+    });
+  };
+
+  const handleSellingPriceChange = (val: number) => {
+    setSellingPrice(val);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.sellingPrice;
+      return copy;
+    });
+  };
+
+  const handleCostPriceChange = (val: number) => {
+    setCostPrice(val);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.costPrice;
+      return copy;
+    });
+  };
+
+  const handleAutoGenerateSku = () => {
+    const freshSku = generateUniqueSku();
+    setSku(freshSku);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.sku;
+      return copy;
+    });
+    showToast({ type: 'success', title: `تم توليد كود SKU فريد: ${freshSku}` });
+  };
+
+  const handleAutoGenerateBarcode = () => {
+    const freshBarcode = generateUniqueBarcode();
+    setBarcode(freshBarcode);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.barcode;
+      return copy;
+    });
+    showToast({ type: 'success', title: `تم توليد باركود كاشير فريد: ${freshBarcode}` });
+  };
+
   // Load Categories & Attributes when storeId changes
   useEffect(() => {
     const cats = StorageService.getCategories(storeId);
     setCategories(cats);
-    if (!productToEdit && cats.length > 0) {
+    if (!activeProduct && cats.length > 0) {
       setCategoryId(cats[0].id);
     }
     const defs = StorageService.getCustomAttributeDefinitions(storeId);
     setAttributeDefinitions(defs);
-  }, [storeId, productToEdit]);
+  }, [storeId, activeProduct]);
 
-  // Reset or Populate Form when opening or changing productToEdit
+  // Reset or Populate Form when opening or changing activeProduct
   useEffect(() => {
-    if (productToEdit) {
-      setNameAr(productToEdit.nameAr || '');
-      setNameEn(productToEdit.nameEn || '');
-      setShortDesc(productToEdit.shortDescription || '');
-      setDescription(productToEdit.description || '');
-      setStoreId(productToEdit.storeId || 'perfume');
-      setCategoryId(productToEdit.categoryId || '');
-      setSubCategory(productToEdit.subCategoryId || '');
-      setBrand(productToEdit.brand || 'عالم الباشا');
-      setSku(productToEdit.sku || '');
-      setBarcode(productToEdit.barcode || '');
-      setUnit(productToEdit.unit || 'حبة');
-      setStatus(productToEdit.status || 'active');
+    if (!isOpen) return;
+
+    if (activeProduct) {
+      setDraftProductId(activeProduct.id);
+      setNameAr(activeProduct.nameAr || '');
+      setNameEn(activeProduct.nameEn || '');
+      setShortDesc(activeProduct.shortDescription || '');
+      setDescription(activeProduct.description || '');
+      setStoreId(activeProduct.storeId || initialStoreId || 'perfume');
+      setCategoryId(activeProduct.categoryId || '');
+      setSubCategory(activeProduct.subCategoryId || '');
+      setBrand(activeProduct.brand || 'عالم الباشا');
+      setSku(activeProduct.sku || '');
+      setBarcode(activeProduct.barcode || '');
+      setUnit(activeProduct.unit || 'حبة');
+      setStatus(activeProduct.status || 'active');
 
       // Images
       const allImgs: string[] = [];
-      if (productToEdit.mainImage) allImgs.push(productToEdit.mainImage);
-      if (productToEdit.gallery) {
-        productToEdit.gallery.forEach((g) => {
+      if (activeProduct.mainImage) allImgs.push(activeProduct.mainImage);
+      if (activeProduct.gallery) {
+        activeProduct.gallery.forEach((g) => {
           if (!allImgs.includes(g)) allImgs.push(g);
         });
       }
@@ -176,62 +346,63 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setMainImageIndex(0);
 
       // Pricing & stock
-      setSellingPrice(productToEdit.sellingPrice || 0);
-      setCostPrice(productToEdit.costPrice || 0);
-      setComparePrice(productToEdit.comparePrice || 0);
-      setStock(productToEdit.stock || 0);
-      setMinStockThreshold(productToEdit.minStockThreshold || 5);
-      setAllowBackorder(productToEdit.allowBackorder || false);
-      setStorageLocation(productToEdit.storageLocation || 'المستودع الرئيسي - الرياض');
+      setSellingPrice(activeProduct.sellingPrice || 0);
+      setCostPrice(activeProduct.costPrice || 0);
+      setComparePrice(activeProduct.comparePrice || 0);
+      setStock(activeProduct.stock || 0);
+      setMinStockThreshold(activeProduct.minStockThreshold || 5);
+      setAllowBackorder(activeProduct.allowBackorder || false);
+      setStorageLocation(activeProduct.storageLocation || 'المستودع الرئيسي - عدن خور مكسر');
 
       // Variants
-      if (productToEdit.variants && productToEdit.variants.length > 0) {
+      if (activeProduct.variants && activeProduct.variants.length > 0) {
         setHasVariants(true);
-        setGeneratedVariants(productToEdit.variants);
+        setGeneratedVariants(activeProduct.variants);
       } else {
         setHasVariants(false);
         setGeneratedVariants([]);
       }
 
       // Dynamic attributes
-      setCustomAttributesValues(productToEdit.dynamicAttributes || {});
+      setCustomAttributesValues(activeProduct.dynamicAttributes || {});
 
       // Presentation & SEO
-      setIsFeatured(productToEdit.featured ?? false);
-      setIsBestseller(productToEdit.bestseller ?? false);
-      setIsNewItem(productToEdit.isNew ?? true);
-      setShowOnHome(productToEdit.showOnHome ?? true);
-      setAvailableForOrder(productToEdit.availableForOrder ?? true);
-      setShowPrice(productToEdit.showPrice ?? true);
-      setShowAddToCart(productToEdit.showAddToCart ?? true);
-      setSortOrder(productToEdit.sortOrder ?? 1);
-      setTags(productToEdit.tags || ['أصلي']);
-      setSlug(productToEdit.seo?.slug || '');
-      setMetaTitle(productToEdit.seo?.metaTitle || '');
-      setMetaDescription(productToEdit.seo?.metaDescription || '');
+      setIsFeatured(activeProduct.featured ?? false);
+      setIsBestseller(activeProduct.bestseller ?? false);
+      setIsNewItem(activeProduct.isNew ?? true);
+      setShowOnHome(activeProduct.showOnHome ?? true);
+      setAvailableForOrder(activeProduct.availableForOrder ?? true);
+      setShowPrice(activeProduct.showPrice ?? true);
+      setShowAddToCart(activeProduct.showAddToCart ?? true);
+      setSortOrder(activeProduct.sortOrder ?? 1);
+      setTags(activeProduct.tags || ['أصلي']);
+      setSlug(activeProduct.seo?.slug || '');
+      setMetaTitle(activeProduct.seo?.metaTitle || '');
+      setMetaDescription(activeProduct.seo?.metaDescription || '');
     } else {
       // New Product Defaults
+      const newId = `prod-${Date.now()}`;
+      setDraftProductId(newId);
       setNameAr('');
       setNameEn('');
       setShortDesc('');
       setDescription('');
-      setStoreId('perfume');
+      setStoreId(initialStoreId || 'vape');
       setSubCategory('');
       setBrand('عالم الباشا');
-      const now = Date.now();
-      setSku(`BSH-${now.toString().slice(-5)}`);
-      setBarcode(`628${now.toString().slice(-9)}`);
+      setSku(generateUniqueSku());
+      setBarcode(generateUniqueBarcode());
       setUnit('حبة');
       setStatus('active');
-      setImages(['/src/assets/images/store_perfume_oud_1790188162019.jpg']);
+      setImages(['/src/assets/images/store_vape_modern_1790188151910.jpg']);
       setMainImageIndex(0);
-      setSellingPrice(100);
-      setCostPrice(50);
+      setSellingPrice(15000);
+      setCostPrice(10000);
       setComparePrice(0);
       setStock(20);
       setMinStockThreshold(5);
       setAllowBackorder(false);
-      setStorageLocation('المستودع الرئيسي - الرياض');
+      setStorageLocation('المستودع الرئيسي - عدن خور مكسر');
       setHasVariants(false);
       setVariantGroups([
         { id: 'vg-1', name: 'الحجم', values: ['50ml', '100ml'] },
@@ -252,8 +423,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setMetaDescription('');
     }
     setErrors({});
-    setActiveTab('basic');
-  }, [productToEdit, isOpen]);
+    setActiveTab(isStockOnlyMode ? 'pricing' : 'basic');
+  }, [activeProduct, isOpen, initialStoreId, isStockOnlyMode]);
 
   if (!isOpen) return null;
 
@@ -271,16 +442,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setIsOptimizing(true);
     try {
       const newImagesList: string[] = [];
+      let cloudUploads = 0;
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const optimized = await optimizeImageFile(file, 1200, 1200, 0.82);
-        newImagesList.push(optimized.dataUrl);
+        const uploaded = await uploadMediaFile(file, 'products');
+        newImagesList.push(uploaded.url);
+        if (uploaded.source === 'firebase_storage') cloudUploads++;
       }
       setImages((prev) => [...prev, ...newImagesList]);
       showToast({
         type: 'success',
         title: `تم رفع وتحسين ${files.length} صورة بنجاح`,
-        message: 'تم ضغط الصور وحفظها في المعرض المخصص للمنتج',
+        message: cloudUploads > 0 ? 'تم حفظ الصور في التخزين السحابي بصيغة WebP مضغوطة' : 'تم ضغط الصور بصيغة WebP وحفظها بكفاءة عالية',
       });
     } catch (err: any) {
       showToast({
@@ -394,7 +567,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
       return {
         id: `var-${now}-${idx}`,
-        productId: productToEdit ? productToEdit.id : '',
+        productId: activeProduct ? activeProduct.id : '',
         title,
         sku: variantSku,
         barcode: variantBarcode,
@@ -455,6 +628,48 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   // Main Submit & Validation Handler
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isStockOnlyMode && activeProduct) {
+      const diff = Number(stock) - (activeProduct.stock || 0);
+      if (diff === 0) {
+        showToast({ type: 'info', title: 'لم يتم تغيير كمية المخزون' });
+        onClose();
+        return;
+      }
+      setIsSaving(true);
+      try {
+        const updated = StorageService.adjustProductStock(
+          activeProduct.id,
+          diff,
+          'adjustment',
+          'تعديل مخزون من مسؤول المستودع',
+          currentUser.name
+        );
+        showToast({
+          type: 'success',
+          title: 'تم تحديث كمية المخزون في Firestore بنجاح',
+          message: `الرصيد الجديد: ${updated.stock} ${updated.unit}`,
+        });
+        onProductSaved(updated);
+        onClose();
+      } catch (err: any) {
+        showToast({ type: 'error', title: 'فشل تحديث المخزون', message: err.message });
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
+    if (activeProduct && !can('products.edit')) {
+      showToast({ type: 'error', title: 'غير مصرح لك بتعديل بيانات أو أسعار المنتجات' });
+      return;
+    }
+
+    if (!activeProduct && !can('products.create')) {
+      showToast({ type: 'error', title: 'غير مصرح لك بإضافة منتجات جديدة إلى المتجر' });
+      return;
+    }
+
     const newErrors: Record<string, string> = {};
 
     if (!nameAr.trim()) newErrors.nameAr = 'اسم المنتج باللغة العربية مطلوب إلزاميًا';
@@ -464,19 +679,19 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     if (costPrice < 0) newErrors.costPrice = 'سعر التكلفة لا يمكن أن يكون بالسالب';
     if (images.length === 0) newErrors.images = 'يجب توفير صورة واحدة على الأقل للمنتج';
 
-    // Check SKU & Barcode Uniqueness
+    // Check SKU & Barcode Uniqueness against existing items (excluding the currently edited product)
     const validation = StorageService.checkSkuBarcodeUnique(
       sku,
       barcode,
-      productToEdit?.id,
+      activeProduct?.id,
       hasVariants ? generatedVariants : undefined
     );
 
     if (!validation.unique) {
       if (validation.errorField === 'sku') {
-        newErrors.sku = `كود SKU مستخدم بالفعل في: ${validation.conflictItem}`;
+        newErrors.sku = `كود SKU مستخدم بالفعل في صنف: ${validation.conflictItem}`;
       } else if (validation.errorField === 'barcode') {
-        newErrors.barcode = `الباركود مستخدم بالفعل في: ${validation.conflictItem}`;
+        newErrors.barcode = `الباركود مستخدم بالفعل في صنف: ${validation.conflictItem}`;
       }
     }
 
@@ -495,7 +710,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     try {
       const finalMainImage = images[mainImageIndex] || images[0];
       const finalGallery = images;
-      const productId = productToEdit ? productToEdit.id : `prod-${Date.now()}`;
+      const productId = activeProduct ? activeProduct.id : `prod-${Date.now()}`;
 
       // Calculate total stock if variants exist
       const totalStock = hasVariants && generatedVariants.length > 0
@@ -547,7 +762,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
       showToast({
         type: 'success',
-        title: productToEdit ? 'تم تحديث بيانات المنتج بنجاح!' : 'تم إنشاء المنتج وحفظه بنجاح!',
+        title: activeProduct ? 'تم تحديث بيانات المنتج بنجاح!' : 'تم إنشاء المنتج وحفظه بنجاح!',
         message: `تم توثيق المخزون (${totalStock} ${unit}) وتفعيل المنتج في المتجر ونقاط البيع.`,
       });
 
@@ -571,17 +786,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/60 sticky top-0 z-20">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <div className="w-10 h-10 rounded-2xl bg-pink-500/15 border border-pink-500/30 flex items-center justify-center text-pink-400">
               <Package className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black text-white">
-                  {productToEdit ? 'تعديل بيانات المنتج التجاري' : 'إضافة منتج تجاري جديد'}
+                  {activeProduct ? 'تعديل بيانات المنتج التجاري' : 'إضافة منتج تجاري جديد'}
                 </h3>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                   status === 'active' ? 'bg-emerald-500/20 text-emerald-400' :
-                  status === 'draft' ? 'bg-amber-500/20 text-amber-400' : 'bg-zinc-800 text-zinc-400'
+                  status === 'draft' ? 'bg-pink-500/20 text-pink-400' : 'bg-zinc-800 text-zinc-400'
                 }`}>
                   {status === 'active' ? 'نشط بالمتجر' : status === 'draft' ? 'مسودة' : 'مؤرشف'}
                 </span>
@@ -605,11 +820,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           {[
             { id: 'basic', label: 'المعلومات الأساسية', icon: Info },
             { id: 'media', label: `الصور والمعرض (${images.length})`, icon: ImageIcon },
-            { id: 'pricing', label: 'الأسعار والمخزون', icon: DollarSign },
+            { id: 'pricing', label: isStockOnlyMode ? 'كمية المخزون (فقط)' : 'الأسعار والمخزون', icon: DollarSign },
             { id: 'variants', label: `الخيارات (${hasVariants ? generatedVariants.length : 'معطل'})`, icon: Layers },
             { id: 'attributes', label: `المواصفات والخصائص (${attributeDefinitions.length})`, icon: Sliders },
             { id: 'storefront', label: 'العرض في المتجر & SEO', icon: Sparkles },
-          ].map((t) => {
+          ]
+            .filter((t) => !isStockOnlyMode || t.id === 'pricing')
+            .map((t) => {
             const Icon = t.icon;
             const isActive = activeTab === t.id;
             return (
@@ -619,7 +836,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 onClick={() => setActiveTab(t.id as any)}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
                   isActive
-                    ? 'bg-amber-500 text-black shadow-md'
+                    ? 'bg-pink-600 text-white shadow-md'
                     : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
                 }`}
               >
@@ -632,6 +849,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
         {/* Scrollable Content Body */}
         <form onSubmit={handleSaveProduct} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {isStockOnlyMode && (
+            <div className="p-3.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-2">
+              <Info className="w-4 h-4 shrink-0" />
+              <span>وضع مسؤول المستودع: يمكنك تعديل كمية المخزون الحالية فقط. حقول الأسعار والتكلفة والبيانات التجارية مقفلة محلياً وفي قواعد Firestore.</span>
+            </div>
+          )}
           
           {/* TAB 1: BASIC INFORMATION */}
           {activeTab === 'basic' && (
@@ -645,13 +868,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     type="text"
                     required
                     value={nameAr}
-                    onChange={(e) => {
-                      setNameAr(e.target.value);
-                      if (!slug) setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'));
-                    }}
+                    onChange={(e) => handleNameArChange(e.target.value)}
                     placeholder="مثال: دهن عود تراد الحطب المعتق - درجة أولى"
                     className={`w-full bg-zinc-900 border rounded-xl px-3.5 py-2.5 text-white font-semibold ${
-                      errors.nameAr ? 'border-rose-500' : 'border-zinc-700 focus:border-amber-400'
+                      errors.nameAr ? 'border-rose-500' : 'border-zinc-700 focus:border-pink-400'
                     }`}
                   />
                   {errors.nameAr && <p className="text-[10px] text-rose-500 mt-1">{errors.nameAr}</p>}
@@ -666,7 +886,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     value={nameEn}
                     onChange={(e) => setNameEn(e.target.value)}
                     placeholder="e.g. Aged Trat Oud Royal Selection"
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-white placeholder:text-zinc-600 focus:border-amber-400"
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-white placeholder:text-zinc-600 focus:border-pink-400"
                   />
                 </div>
               </div>
@@ -779,23 +999,47 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </label>
                     <button
                       type="button"
-                      onClick={() => setSku(`BSH-${Date.now().toString().slice(-6)}`)}
-                      className="text-[10px] text-amber-400 hover:underline"
+                      onClick={handleAutoGenerateSku}
+                      className="text-[10px] text-pink-400 hover:text-pink-300 font-bold underline transition"
                     >
-                      توليد تلقائي
+                      توليد كود فريد تلقائي
                     </button>
                   </div>
                   <input
                     type="text"
                     required
                     value={sku}
-                    onChange={(e) => setSku(e.target.value)}
+                    onChange={(e) => handleSkuChange(e.target.value)}
                     placeholder="مثال: BSH-PERF-001"
                     className={`w-full bg-zinc-900 border rounded-xl px-3 py-2 text-white font-mono ${
-                      errors.sku ? 'border-rose-500' : 'border-zinc-700'
+                      errors.sku
+                        ? 'border-rose-500'
+                        : sku.trim() && !checkSkuUniquenessLive(sku).unique
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : sku.trim()
+                        ? 'border-emerald-500 focus:border-emerald-400'
+                        : 'border-zinc-700 focus:border-pink-400'
                     }`}
                   />
-                  {errors.sku && <p className="text-[10px] text-rose-500 mt-1">{errors.sku}</p>}
+                  {/* Live Feedback */}
+                  {errors.sku ? (
+                    <p className="text-[10px] text-rose-500 mt-1 flex items-center gap-1 font-semibold">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>{errors.sku}</span>
+                    </p>
+                  ) : !sku.trim() ? (
+                    <p className="text-[10px] text-zinc-500 mt-1">أدخل كود SKU أو اضغط توليد كود فريد</p>
+                  ) : !checkSkuUniquenessLive(sku).unique ? (
+                    <p className="text-[10px] text-rose-400 mt-1 flex items-center gap-1 font-bold">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>الكود مستخدم في: {checkSkuUniquenessLive(sku).conflictItem}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1 font-bold">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>كود SKU متاح وصالح للاستخدام</span>
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -805,23 +1049,47 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </label>
                     <button
                       type="button"
-                      onClick={() => setBarcode(`628${Date.now().toString().slice(-9)}`)}
-                      className="text-[10px] text-amber-400 hover:underline"
+                      onClick={handleAutoGenerateBarcode}
+                      className="text-[10px] text-pink-400 hover:text-pink-300 font-bold underline transition"
                     >
-                      توليد باركود كاشير
+                      توليد باركود فريد
                     </button>
                   </div>
                   <input
                     type="text"
                     required
                     value={barcode}
-                    onChange={(e) => setBarcode(e.target.value)}
+                    onChange={(e) => handleBarcodeChange(e.target.value)}
                     placeholder="مثال: 6281100234567"
                     className={`w-full bg-zinc-900 border rounded-xl px-3 py-2 text-white font-mono ${
-                      errors.barcode ? 'border-rose-500' : 'border-zinc-700'
+                      errors.barcode
+                        ? 'border-rose-500'
+                        : barcode.trim() && !checkBarcodeUniquenessLive(barcode).unique
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : barcode.trim()
+                        ? 'border-emerald-500 focus:border-emerald-400'
+                        : 'border-zinc-700 focus:border-pink-400'
                     }`}
                   />
-                  {errors.barcode && <p className="text-[10px] text-rose-500 mt-1">{errors.barcode}</p>}
+                  {/* Live Feedback */}
+                  {errors.barcode ? (
+                    <p className="text-[10px] text-rose-500 mt-1 flex items-center gap-1 font-semibold">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>{errors.barcode}</span>
+                    </p>
+                  ) : !barcode.trim() ? (
+                    <p className="text-[10px] text-zinc-500 mt-1">أدخل باركود الكاشير أو اضغط توليد باركود فريد</p>
+                  ) : !checkBarcodeUniquenessLive(barcode).unique ? (
+                    <p className="text-[10px] text-rose-400 mt-1 flex items-center gap-1 font-bold">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>الباركود مستخدم في: {checkBarcodeUniquenessLive(barcode).conflictItem}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1 font-bold">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>الباركود فريد وجاهز لقارئ الكاشير (POS)</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -844,7 +1112,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="اشرح مواصفات المنتج وطرق الاستخدام ومحتويات العبوة..."
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-3 text-white placeholder:text-zinc-600 focus:border-amber-400"
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-3 text-white placeholder:text-zinc-600 focus:border-pink-400"
                 />
               </div>
             </div>
@@ -857,7 +1125,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-black text-white flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-amber-400" />
+                      <ImageIcon className="w-4 h-4 text-pink-400" />
                       <span>إدارة ورفع صور المنتج</span>
                     </h4>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
@@ -873,7 +1141,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       disabled={isOptimizing}
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-bold transition"
                     >
-                      <Camera className="w-4 h-4 text-amber-400" />
+                      <Camera className="w-4 h-4 text-pink-400" />
                       <span>الكاميرا</span>
                     </button>
                     <input
@@ -890,7 +1158,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={isOptimizing}
-                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold shadow-lg transition"
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold shadow-lg transition"
                     >
                       <Upload className="w-4 h-4" />
                       <span>{isOptimizing ? 'جاري الضغط...' : 'رفع صورة من الجهاز'}</span>
@@ -920,7 +1188,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <div
                         key={idx}
                         className={`relative rounded-2xl overflow-hidden border-2 transition group bg-zinc-950 aspect-square ${
-                          isMain ? 'border-amber-500 ring-2 ring-amber-500/30 shadow-lg' : 'border-zinc-800 hover:border-zinc-700'
+                          isMain ? 'border-pink-500 ring-2 ring-pink-500/30 shadow-lg' : 'border-zinc-800 hover:border-zinc-700'
                         }`}
                       >
                         <img src={img} alt={`Product ${idx + 1}`} className="w-full h-full object-cover" />
@@ -932,7 +1200,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                               type="button"
                               onClick={() => setMainImageIndex(idx)}
                               className={`p-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
-                                isMain ? 'bg-amber-500 text-black' : 'bg-zinc-800 text-white hover:bg-amber-500 hover:text-black'
+                                isMain ? 'bg-pink-600 text-white' : 'bg-zinc-800 text-white hover:bg-pink-600 hover:text-white'
                               }`}
                               title="تعيين كصورة رئيسية"
                             >
@@ -975,7 +1243,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                         {/* Main Image Badge */}
                         {isMain && (
-                          <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-amber-500 text-black font-black text-[9px] shadow">
+                          <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-pink-600 text-white font-black text-[9px] shadow">
                             الرئيسية
                           </div>
                         )}
@@ -1022,54 +1290,67 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             <div className="space-y-6 animate-in fade-in">
               {/* Financials Card */}
               <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-4">
-                <h4 className="text-sm font-black text-amber-400 flex items-center gap-2">
+                <h4 className="text-sm font-black text-pink-400 flex items-center gap-2">
                   <DollarSign className="w-4 h-4" />
-                  <span>التسعير وهيكل الأرباح (بالريال السعودي ر.س)</span>
+                  <span>التسعير وهيكل الأرباح ({currencySymbol})</span>
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-zinc-300 font-bold mb-1">
-                      سعر البيع النهائي (ر.س) <span className="text-rose-500">*</span>
+                      سعر البيع النهائي ({currencySymbol}) <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       required
+                      disabled={isStockOnlyMode}
                       value={sellingPrice}
-                      onChange={(e) => setSellingPrice(parseFloat(e.target.value) || 0)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-amber-400 font-mono text-base font-black"
+                      onChange={(e) => handleSellingPriceChange(parseFloat(e.target.value) || 0)}
+                      className={`w-full bg-zinc-900 border rounded-xl px-3 py-2.5 text-pink-400 font-mono text-base font-black disabled:opacity-50 ${
+                        errors.sellingPrice ? 'border-rose-500' : 'border-zinc-700 focus:border-pink-400'
+                      }`}
                     />
+                    {errors.sellingPrice && (
+                      <p className="text-[10px] text-rose-500 mt-1">{errors.sellingPrice}</p>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-zinc-300 font-bold mb-1">
-                      سعر التكلفة (ر.س) <span className="text-rose-500">*</span>
+                      سعر التكلفة ({currencySymbol}) <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       required
+                      disabled={isStockOnlyMode}
                       value={costPrice}
-                      onChange={(e) => setCostPrice(parseFloat(e.target.value) || 0)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-zinc-200 font-mono text-base font-bold"
+                      onChange={(e) => handleCostPriceChange(parseFloat(e.target.value) || 0)}
+                      className={`w-full bg-zinc-900 border rounded-xl px-3 py-2.5 text-zinc-200 font-mono text-base font-bold disabled:opacity-50 ${
+                        errors.costPrice ? 'border-rose-500' : 'border-zinc-700 focus:border-pink-400'
+                      }`}
                     />
+                    {errors.costPrice && (
+                      <p className="text-[10px] text-rose-500 mt-1">{errors.costPrice}</p>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-zinc-300 font-bold mb-1">
-                      السعر السابق / المشطوب (ر.س):
+                      السعر السابق / المشطوب ({currencySymbol}):
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="0.5"
+                      disabled={isStockOnlyMode}
                       value={comparePrice}
                       onChange={(e) => setComparePrice(parseFloat(e.target.value) || 0)}
                       placeholder="اتركه 0 إذا لم يكن هناك خصم"
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-zinc-400 font-mono text-base"
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-zinc-400 font-mono text-base disabled:opacity-50"
                     />
                   </div>
                 </div>
@@ -1079,12 +1360,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   <div>
                     <span className="text-zinc-400 block text-[10px]">هامش الربح النقدي للحبة:</span>
                     <strong className="text-emerald-400 font-mono text-sm font-bold">
-                      {Math.max(0, sellingPrice - costPrice).toFixed(2)} ر.س
+                      {Math.max(0, sellingPrice - costPrice).toFixed(2)} {currencySymbol}
                     </strong>
                   </div>
                   <div>
                     <span className="text-zinc-400 block text-[10px]">نسبة الربح المئوية:</span>
-                    <strong className="text-amber-400 font-mono text-sm font-bold">
+                    <strong className="text-pink-400 font-mono text-sm font-bold">
                       {costPrice > 0 ? (((sellingPrice - costPrice) / costPrice) * 100).toFixed(1) : 100}%
                     </strong>
                   </div>
@@ -1102,7 +1383,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               {/* Inventory Management Card */}
               <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-4">
                 <h4 className="text-sm font-black text-white flex items-center gap-2">
-                  <Package className="w-4 h-4 text-amber-400" />
+                  <Package className="w-4 h-4 text-pink-400" />
                   <span>المخزون والتحكم في المستودعات</span>
                 </h4>
 
@@ -1121,7 +1402,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-emerald-400 font-mono text-base font-bold disabled:opacity-50"
                     />
                     {hasVariants && (
-                      <p className="text-[10px] text-amber-400 mt-1">
+                      <p className="text-[10px] text-pink-400 mt-1">
                         * يتم حساب الإجمالي تلقائيًا من مجموع مخزون الخيارات (Variants)
                       </p>
                     )}
@@ -1139,7 +1420,32 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-zinc-200 font-mono"
                     />
                   </div>
+                </div>
 
+                {/* Real-time Stock Status Indicator */}
+                <div className={`p-3 rounded-xl border flex items-center gap-2 text-xs transition-colors ${
+                  stock <= minStockThreshold
+                    ? 'bg-pink-950/40 border-pink-800/60 text-pink-300'
+                    : 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300'
+                }`}>
+                  {stock <= minStockThreshold ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-pink-400" />
+                      <span>
+                        <strong>تنبيه انخفاض المخزون:</strong> الكمية الحالية ({stock} {unit}) مساوية أو أقل من حد التنبيه ({minStockThreshold} {unit}) — سيُدرج هذا الصنف في تقارير وتنبيهات المخزون الحرج لتوريده.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span>
+                        <strong>المخزون آمن:</strong> الكمية الحالية ({stock} {unit}) أعلى من حد التنبيه ({minStockThreshold} {unit}) وتكفي العمليات البيعية بصورة طبيعية.
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-zinc-300 font-bold mb-1">موقع التخزين أو الفرع:</label>
                     <input
@@ -1157,7 +1463,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         type="checkbox"
                         checked={allowBackorder}
                         onChange={(e) => setAllowBackorder(e.target.checked)}
-                        className="w-4 h-4 rounded text-amber-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                        className="w-4 h-4 rounded text-pink-500 focus:ring-0 bg-zinc-800 border-zinc-700"
                       />
                       <span className="text-zinc-300 font-semibold">
                         السماح للعملاء بالطلب حتى عند نفاد المخزون (Backorder)
@@ -1176,7 +1482,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-black text-white flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-amber-400" />
+                      <Layers className="w-4 h-4 text-pink-400" />
                       <span>نظام الخيارات المتعددة (Product Variants)</span>
                     </h4>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
@@ -1191,7 +1497,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       onChange={(e) => setHasVariants(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+                    <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pink-600"></div>
                     <span className="mr-3 text-xs font-bold text-zinc-300">
                       {hasVariants ? 'مفعل' : 'معطل'}
                     </span>
@@ -1203,7 +1509,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     {/* Groups Configuration */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-amber-400">مجموعات الخيارات المحددة:</span>
+                        <span className="text-xs font-bold text-pink-400">مجموعات الخيارات المحددة:</span>
                       </div>
 
                       {variantGroups.map((group) => (
@@ -1258,7 +1564,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => addValueToGroup(group.id)}
-                                className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-400 text-xs font-bold"
+                                className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-400 text-xs font-bold"
                               >
                                 +
                               </button>
@@ -1290,7 +1596,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         <button
                           type="button"
                           onClick={generateVariantCombinations}
-                          className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2"
+                          className="w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2"
                         >
                           <Sparkles className="w-4 h-4" />
                           <span>توليد وتحديث جدول التركيبات الممكنة (Generate Matrix)</span>
@@ -1360,7 +1666,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                                         updated[i].price = parseFloat(e.target.value) || 0;
                                         setGeneratedVariants(updated);
                                       }}
-                                      className="bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-[11px] font-mono w-20 text-amber-400 font-bold"
+                                      className="bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-[11px] font-mono w-20 text-pink-400 font-bold"
                                     />
                                   </td>
                                   <td className="p-2.5">
@@ -1408,7 +1714,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-black text-white flex items-center gap-2">
-                      <Sliders className="w-4 h-4 text-amber-400" />
+                      <Sliders className="w-4 h-4 text-pink-400" />
                       <span>
                         المواصفات والخصائص الخاصة بـ ({stores.find((s) => s.id === storeId)?.nameAr})
                       </span>
@@ -1421,7 +1727,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setNewAttrModalOpen(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-400 border border-zinc-700 text-xs font-bold flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-pink-400 border border-zinc-700 text-xs font-bold flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>إضافة خاصية جديدة للقسم</span>
@@ -1493,7 +1799,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             <div className="space-y-6 animate-in fade-in">
               {/* Badges & Flags */}
               <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-4">
-                <h4 className="text-sm font-black text-amber-400 flex items-center gap-2">
+                <h4 className="text-sm font-black text-pink-400 flex items-center gap-2">
                   <Sparkles className="w-4 h-4" />
                   <span>شارات وتفضيلات العرض في المتجر</span>
                 </h4>
@@ -1516,7 +1822,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         type="checkbox"
                         checked={flag.val}
                         onChange={(e) => flag.set(e.target.checked)}
-                        className="w-4 h-4 rounded text-amber-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                        className="w-4 h-4 rounded text-pink-500 focus:ring-0 bg-zinc-800 border-zinc-700"
                       />
                       <span className="text-zinc-300 font-bold text-xs">{flag.label}</span>
                     </label>
@@ -1554,7 +1860,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <button
                         type="button"
                         onClick={handleAddTag}
-                        className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-400 font-bold"
+                        className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-pink-400 font-bold"
                       >
                         إضافة
                       </button>
@@ -1583,7 +1889,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               {/* SEO Settings */}
               <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-4">
                 <h4 className="text-sm font-black text-white flex items-center gap-2">
-                  <Search className="w-4 h-4 text-amber-400" />
+                  <Search className="w-4 h-4 text-pink-400" />
                   <span>تهيئة محركات البحث (SEO & URLs)</span>
                 </h4>
 
@@ -1633,7 +1939,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </span>
               <span>·</span>
               <span className="text-[11px] text-zinc-400">
-                الصور: <strong className="text-amber-400">{images.length}</strong>
+                الصور: <strong className="text-pink-400">{images.length}</strong>
               </span>
             </div>
 
@@ -1649,13 +1955,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs shadow-xl transition disabled:opacity-50"
+                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-black text-xs shadow-xl transition disabled:opacity-50"
               >
                 <Check className="w-4 h-4" />
                 <span>
                   {isSaving
                     ? 'جاري التحقق والحفظ...'
-                    : productToEdit
+                    : activeProduct
                     ? 'حفظ التعديلات والتحديث الفوري'
                     : 'اعتماد وحفظ المنتج في المنظومة'}
                 </span>
@@ -1713,7 +2019,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <div className="flex gap-2 pt-2">
                 <button
                   type="submit"
-                  className="flex-1 py-2 rounded-xl bg-amber-500 text-black font-bold"
+                  className="flex-1 py-2 rounded-xl bg-pink-600 text-white font-bold"
                 >
                   حفظ وتفعيل الخاصية
                 </button>

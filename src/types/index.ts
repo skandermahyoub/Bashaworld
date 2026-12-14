@@ -123,6 +123,7 @@ export interface Product {
   costPrice: number;
   comparePrice?: number;
   stock: number;
+  branchStock?: Record<string, number>;
   minStockThreshold: number;
   allowBackorder?: boolean;
   storageLocation?: string;
@@ -139,11 +140,60 @@ export interface Product {
   tags: string[];
   variants?: ProductVariant[];
   dynamicAttributes?: DynamicAttributes;
+  reviewsCount?: number;
+  averageRating?: number;
   seo?: {
     slug?: string;
     metaTitle?: string;
     metaDescription?: string;
   };
+  updatedAt?: string;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  customerName: string;
+  customerPhone?: string;
+  rating: number;
+  comment: string;
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export interface Branch {
+  id: string;
+  nameAr: string;
+  code: string;
+  city: string;
+  address: string;
+  phone: string;
+  isDefault: boolean;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface StockTransferItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+}
+
+export interface StockTransfer {
+  id: string;
+  transferNumber: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  items: StockTransferItem[];
+  status: 'pending' | 'in_transit' | 'received' | 'cancelled';
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  receivedBy?: string;
+  receivedAt?: string;
 }
 
 export type InventoryMovementType = 
@@ -224,6 +274,12 @@ export interface OrderTimelineEvent {
   note?: string;
 }
 
+export interface CustomerLocation {
+  lat: number;
+  lng: number;
+  mapsUrl: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -234,17 +290,29 @@ export interface Order {
   customerCity: string;
   customerArea?: string;
   customerNotes?: string;
+  customerLocation?: CustomerLocation;
+  branchId?: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
+  loyaltyPointsUsed?: number;
+  loyaltyDiscount?: number;
   couponCode?: string;
   shippingFee: number;
   total: number;
   status: OrderStatus;
   paymentMethod: 'cash_on_delivery' | 'card' | 'bank_transfer' | 'wallet';
   paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  walletName?: string;
+  transferReference?: string;
+  transferReceiptUrl?: string;
+  paymentVerificationStatus?: 'not_required' | 'pending_review' | 'verified' | 'rejected';
+  deliveryOtp?: string;
+  deliverySignatureName?: string;
   timeline: OrderTimelineEvent[];
   assignedDriverId?: string;
+  deliveryStatus?: string;
+  deliveryNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -496,15 +564,74 @@ export interface AuditLog {
   ipAddress?: string;
 }
 
+export interface PaymentWallet {
+  id: string;
+  name: string;
+  accountNumber: string;
+  accountName: string;
+  logo?: string;
+  isActive: boolean;
+  sortOrder: number;
+  instructions?: string;
+}
+
+export interface ShippingZone {
+  id: string;
+  zoneName: string;
+  deliveryFee: number;
+  currency: string;
+  estimatedHours: string;
+  estimatedTimeText?: string;
+  isActive: boolean;
+  sortOrder: number;
+  notes?: string;
+}
+
+export interface HeroSlide {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  image: string;
+  buttonText: string;
+  buttonLink?: string;
+  targetStoreId?: StoreId | 'all';
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface PopupModalConfig {
+  enabled: boolean;
+  type: 'promo' | 'age_gate' | 'announcement';
+  title: string;
+  message: string;
+  badge?: string;
+  image?: string;
+  actionText?: string;
+  actionLink?: string;
+  discountCode?: string;
+  showOncePerSession?: boolean;
+}
+
 export interface AppSettings {
   storeNameAr: string;
   storeNameEn: string;
+  sloganAr?: string;
   phone: string;
   whatsapp: string;
   email: string;
   address: string;
+  city?: string;
+  district?: string;
+  branchOrigin?: string;
   currency: string;
-  vatRate: number; // e.g. 15%
+  activeCurrency?: 'YER' | 'SAR' | 'USD';
+  exchangeRates?: {
+    YER: number;
+    SAR: number;
+    USD: number;
+  };
+  vatRate: number; // e.g. 0% or 15%
   enableVat: boolean;
   freeShippingThreshold: number;
   defaultShippingFee: number;
@@ -512,6 +639,29 @@ export interface AppSettings {
   loyaltyRedeemRatio: number; // X points = 1 currency unit
   receiptFooterMessage: string;
   demoMode: boolean;
+
+  // Visual Customization & Layout
+  themeMode?: 'dark' | 'light';
+  headerAnnouncement?: string;
+  showHeaderAnnouncement?: boolean;
+  footerAbout?: string;
+  footerCopyright?: string;
+  socialLinks?: {
+    facebook?: string;
+    instagram?: string;
+    tiktok?: string;
+    snapchat?: string;
+    telegram?: string;
+    whatsapp?: string;
+  };
+
+  // Wallets, Delivery & Sliders
+  paymentWallets?: PaymentWallet[];
+  shippingZones?: ShippingZone[];
+  heroSlides?: HeroSlide[];
+  popupConfig?: PopupModalConfig;
+  newsTickerItems?: NewsTickerItem[];
+  updatedAt?: string;
 }
 
 export interface CartItem {
@@ -519,4 +669,75 @@ export interface CartItem {
   variant?: ProductVariant;
   quantity: number;
   selectedAttributes?: Record<string, string>;
+}
+
+export interface HeldPOSCart {
+  id: string;
+  label: string;
+  storeId: StoreId;
+  customerId?: string;
+  customerName?: string;
+  discountPercent: number;
+  items: Array<{
+    productId: string;
+    nameAr: string;
+    quantity: number;
+    unitPrice: number;
+    discount: number;
+  }>;
+  heldAt: string;
+}
+
+export interface OfflinePOSInvoice {
+  id: string;
+  queuedAt: string;
+  payload: Omit<Invoice, 'id' | 'invoiceNumber' | 'qrData' | 'barcode' | 'date' | 'time' | 'createdAt'>;
+}
+
+export interface RestockAlert {
+  id: string;
+  productId: string;
+  productName: string;
+  phone: string;
+  createdAt: string;
+}
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: number;
+}
+
+export interface Poll {
+  id: string;
+  question: string;
+  description?: string;
+  options: PollOption[];
+  active: boolean;
+  endsAt?: string;
+  createdAt: string;
+}
+
+export interface MagazineArticle {
+  id: string;
+  title: string;
+  subtitle: string;
+  storeId: StoreId;
+  coverImage: string;
+  content: string;
+  authorName: string;
+  readTimeMinutes: number;
+  publishedAt: string;
+  featured: boolean;
+  active: boolean;
+  relatedProductIds: string[];
+  tags: string[];
+}
+
+export interface NewsTickerItem {
+  id: string;
+  label: string;
+  tag: string;
+  filterKey?: 'offers' | 'bestseller' | 'new' | 'popular' | StoreId;
+  active: boolean;
 }

@@ -1,15 +1,38 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     font-family: 'Tajawal', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --surface-canvas: #f4f4f6;
+    --surface-card: #ffffff;
+    --surface-subtle: #e4e4e7;
+    --border-hairline: #d4d4d8;
+    --text-ink: #18181b;
+    --text-muted: #52525b;
+    --royal-pink: #db2777;
+    --royal-pink-bright: #ec4899;
+    color-scheme: light;
+  }
+
+  .dark {
+    --surface-canvas: #09090b;
+    --surface-card: #121216;
+    --surface-subtle: #18181b;
+    --border-hairline: #27272a;
+    --text-ink: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --royal-pink: #ec4899;
+    --royal-pink-bright: #f472b6;
+    color-scheme: dark;
   }
 
   body {
-    background-color: #09090b;
-    color: #f4f4f5;
+    background-color: var(--surface-canvas);
+    color: var(--text-ink);
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
 
   /* Custom subtle scrollbar */
@@ -18,15 +41,46 @@
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: #121215;
+    background: var(--surface-subtle);
   }
   ::-webkit-scrollbar-thumb {
-    background: #27272a;
+    background: #a1a1aa;
     border-radius: 9999px;
   }
-  ::-webkit-scrollbar-thumb:hover {
+  .dark ::-webkit-scrollbar-thumb {
     background: #3f3f46;
   }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #db2777;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Smooth RTL horizontal news ticker */
+@keyframes ticker-marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(50%);
+  }
+}
+
+.animate-ticker-rtl {
+  display: flex;
+  width: max-content;
+  animation: ticker-marquee-rtl 34s linear infinite;
+}
+
+.animate-ticker-rtl:hover {
+  animation-play-state: paused;
 }
 
 /* Thermal receipt printing styles */

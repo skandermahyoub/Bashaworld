@@ -1,8 +1,8 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * 
- * ALBASHA WORLD - Unified Application State Context
+ *
+ * ALBASHA WORLD - Unified Application State Context with URL Deep-Linking & Wishlist
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
@@ -16,31 +16,36 @@ import {
   User,
   CashierShift,
   AppSettings,
-  Order,
-  Invoice,
 } from '../types';
 import { StorageService } from '../services/storage';
 import { testFirestoreConnection } from '../services/firebase';
+import { useAuth } from './AuthContext';
 
-export type MainView = 'storefront' | 'pos' | 'admin';
-export type AdminTab = 
-  | 'command_center' 
-  | 'orders' 
-  | 'products' 
-  | 'inventory' 
-  | 'stock_count' 
-  | 'customers' 
-  | 'suppliers' 
-  | 'purchasing' 
-  | 'returns' 
-  | 'delivery' 
-  | 'coupons' 
-  | 'offers' 
-  | 'expenses' 
-  | 'reports' 
-  | 'team' 
-  | 'settings' 
-  | 'ai';
+export type MainView = 'storefront' | 'track' | 'account' | 'wishlist' | 'compare' | 'pos' | 'admin';
+export type AdminTab =
+  | 'command_center'
+  | 'orders'
+  | 'products'
+  | 'inventory'
+  | 'branches'
+  | 'stock_count'
+  | 'customers'
+  | 'suppliers'
+  | 'purchasing'
+  | 'returns'
+  | 'delivery'
+  | 'shipping'
+  | 'wallets'
+  | 'hero_slides'
+  | 'store_sections'
+  | 'coupons'
+  | 'offers'
+  | 'polls'
+  | 'magazine'
+  | 'expenses'
+  | 'reports'
+  | 'team'
+  | 'settings';
 
 interface Toast {
   id: string;
@@ -50,35 +55,45 @@ interface Toast {
 }
 
 interface AppContextType {
-  // Navigation
   mainView: MainView;
   setMainView: (view: MainView) => void;
   adminTab: AdminTab;
   setAdminTab: (tab: AdminTab) => void;
   selectedStore: StoreId | 'all';
   setSelectedStore: (store: StoreId | 'all') => void;
+  selectedCategory: string;
+  setSelectedCategory: (categoryId: string) => void;
 
-  // Selected Product Detail Modal
   selectedProductForModal: Product | null;
   setSelectedProductForModal: (product: Product | null) => void;
 
-  // Stores & Settings
+  wishlistIds: string[];
+  toggleWishlist: (productId: string) => void;
+  compareIds: string[];
+  toggleCompare: (productId: string) => void;
+  clearCompare: () => void;
+
   stores: Store[];
+  updateStore: (store: Store) => void;
+  updateStores: (stores: Store[]) => void;
   settings: AppSettings;
   updateSettings: (newSettings: AppSettings) => void;
 
-  // Active User & RBAC
+  themeMode: 'dark' | 'light';
+  toggleThemeMode: () => void;
+  activeCurrency: 'YER' | 'SAR' | 'USD';
+  setActiveCurrency: (currency: 'YER' | 'SAR' | 'USD') => void;
+  formatPrice: (amountInYER: number, forcedCurrency?: 'YER' | 'SAR' | 'USD') => string;
+
   currentUser: User;
   switchUser: (userId: string) => void;
   users: User[];
 
-  // Cashier Shifts
   activeShift: CashierShift | undefined;
   refreshActiveShift: () => void;
   openShift: (storeId: StoreId, openingCash: number) => void;
   closeShift: (actualCash: number, notes?: string) => void;
 
-  // Unified Cart & Checkout
   cart: CartItem[];
   addToCart: (product: Product, variant?: ProductVariant, quantity?: number) => void;
   updateCartQuantity: (productId: string, variantId: string | undefined, quantity: number) => void;
@@ -94,79 +109,316 @@ interface AppContextType {
   cartShippingFee: number;
   cartTotal: number;
 
-  // Global Refresh & Idempotency
   refreshData: () => void;
   refreshCounter: number;
 
-  // Toast Notifications
   toasts: Toast[];
   showToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: string) => void;
 
-  // Global Search Modal
   isGlobalSearchOpen: boolean;
   setIsGlobalSearchOpen: (open: boolean) => void;
 
-  // Cloud Sync
   isCloudConnected: boolean;
+}
+
+const VALID_STORES: StoreId[] = ['shisha', 'vape', 'perfume', 'boutique', 'pets'];
+
+function parseInitialRoute(): {
+  view: MainView;
+  store: StoreId | 'all';
+  productId: string | null;
+  tab: AdminTab;
+} {
+  try {
+    const path = window.location.pathname || '/';
+    const parts = path.split('/').filter(Boolean);
+    if (parts[0] === 'track') return { view: 'track', store: 'all', productId: null, tab: 'command_center' };
+    if (parts[0] === 'account') return { view: 'account', store: 'all', productId: null, tab: 'command_center' };
+    if (parts[0] === 'wishlist') return { view: 'wishlist', store: 'all', productId: null, tab: 'command_center' };
+    if (parts[0] === 'compare') return { view: 'compare', store: 'all', productId: null, tab: 'command_center' };
+    if (parts[0] === 'pos') return { view: 'pos', store: 'all', productId: null, tab: 'command_center' };
+    if (parts[0] === 'admin') {
+      return {
+        view: 'admin',
+        store: 'all',
+        productId: null,
+        tab: (parts[1] as AdminTab) || 'command_center',
+      };
+    }
+    if (parts[0] === 'store' && VALID_STORES.includes(parts[1] as StoreId)) {
+      return { view: 'storefront', store: parts[1] as StoreId, productId: null, tab: 'command_center' };
+    }
+    if (parts[0] === 'product' && parts[1]) {
+      return { view: 'storefront', store: 'all', productId: decodeURIComponent(parts[1]), tab: 'command_center' };
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return { view: 'storefront', store: 'all', productId: null, tab: 'command_center' };
 }
 
 const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
+  const { firebaseUser, userProfile, realRole, isLoading: isAuthLoading, isActive } = useAuth();
 
-  // Initialize storage on load & sync with Firestore
+  const initialRoute = React.useMemo(() => parseInitialRoute(), []);
+
   useEffect(() => {
     StorageService.init();
+    if (initialRoute.productId) {
+      const found = StorageService.getProductById(initialRoute.productId);
+      if (found) setSelectedProductForModalState(found);
+    }
+  }, [initialRoute.productId]);
 
-    // Check cloud connection and run background sync
+  const [mainView, setMainViewState] = useState<MainView>(initialRoute.view);
+  const [adminTab, setAdminTabState] = useState<AdminTab>(initialRoute.tab);
+  const [selectedStore, setSelectedStoreState] = useState<StoreId | 'all'>(initialRoute.store);
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedProductForModal, setSelectedProductForModalState] = useState<Product | null>(null);
+  const [isCartDrawerOpen, setIsCartDrawerOpen] = useState<boolean>(false);
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState<boolean>(false);
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => StorageService.getWishlistIds());
+  const [compareIds, setCompareIds] = useState<string[]>(() => StorageService.getCompareIds());
+
+  const [refreshCounter, setRefreshCounter] = useState(0);
+  const refreshData = useCallback(() => {
+    setRefreshCounter((prev) => prev + 1);
+  }, []);
+
+  // Re-open deep-linked product after Firestore catalog finishes syncing
+  useEffect(() => {
+    if (initialRoute.productId && !selectedProductForModal) {
+      const found = StorageService.getProductById(initialRoute.productId);
+      if (found) setSelectedProductForModalState(found);
+    }
+  }, [refreshCounter, initialRoute.productId, selectedProductForModal]);
+
+  // Sync URL cleanly without breaking relative paths
+  const pushRouteUrl = useCallback(
+    (view: MainView, store: StoreId | 'all', tab: AdminTab, prod: Product | null) => {
+      try {
+        let nextPath = '/';
+        if (prod) nextPath = `/product/${encodeURIComponent(prod.id)}`;
+        else if (view === 'track') nextPath = '/track';
+        else if (view === 'account') nextPath = '/account';
+        else if (view === 'wishlist') nextPath = '/wishlist';
+        else if (view === 'compare') nextPath = '/compare';
+        else if (view === 'pos') nextPath = '/pos';
+        else if (view === 'admin') nextPath = tab === 'command_center' ? '/admin' : `/admin/${tab}`;
+        else if (view === 'storefront' && store !== 'all') nextPath = `/store/${store}`;
+
+        if (window.location.pathname !== nextPath) {
+          window.history.pushState({}, '', nextPath);
+        }
+      } catch {
+        // ignore sandboxed iframe history constraints
+      }
+    },
+    []
+  );
+
+  const setMainView = useCallback(
+    (view: MainView) => {
+      setMainViewState(view);
+      pushRouteUrl(view, selectedStore, adminTab, null);
+    },
+    [selectedStore, adminTab, pushRouteUrl]
+  );
+
+  const setAdminTab = useCallback(
+    (tab: AdminTab) => {
+      setAdminTabState(tab);
+      if (mainView === 'admin') {
+        pushRouteUrl('admin', selectedStore, tab, null);
+      }
+    },
+    [mainView, selectedStore, pushRouteUrl]
+  );
+
+  const setSelectedStore = useCallback(
+    (store: StoreId | 'all') => {
+      setSelectedStoreState(store);
+      setSelectedCategory('all');
+      if (mainView === 'storefront') {
+        pushRouteUrl('storefront', store, adminTab, null);
+      }
+    },
+    [mainView, adminTab, pushRouteUrl]
+  );
+
+  const setSelectedProductForModal = useCallback(
+    (product: Product | null) => {
+      setSelectedProductForModalState(product);
+      pushRouteUrl(mainView, selectedStore, adminTab, product);
+    },
+    [mainView, selectedStore, adminTab, pushRouteUrl]
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseInitialRoute();
+      setMainViewState(parsed.view);
+      setSelectedStoreState(parsed.store);
+      setAdminTabState(parsed.tab);
+      if (parsed.productId) {
+        setSelectedProductForModalState(StorageService.getProductById(parsed.productId) || null);
+      } else {
+        setSelectedProductForModalState(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Cloud sync & listeners
+  useEffect(() => {
+    if (isAuthLoading) return;
+    const effectiveSyncRole = isActive ? realRole : null;
+
     testFirestoreConnection().then((connected) => {
       setIsCloudConnected(connected);
       if (connected) {
-        StorageService.syncWithFirestore().then(() => {
-          setRefreshCounter(c => c + 1);
+        StorageService.syncWithFirestore(effectiveSyncRole).then(() => {
+          setRefreshCounter((c) => c + 1);
         });
       }
     });
 
-    // Realtime listener
     const unsubscribe = StorageService.subscribeToRealtimeUpdates(
-      () => setRefreshCounter(c => c + 1),
-      () => setRefreshCounter(c => c + 1)
+      effectiveSyncRole,
+      () => setRefreshCounter((c) => c + 1),
+      () => setRefreshCounter((c) => c + 1)
     );
 
-    return () => {
-      unsubscribe();
-    };
-  }, []);
+    return () => unsubscribe();
+  }, [isAuthLoading, isActive, realRole, firebaseUser?.uid]);
 
-  const [mainView, setMainView] = useState<MainView>('storefront');
-  const [adminTab, setAdminTab] = useState<AdminTab>('command_center');
-  const [selectedStore, setSelectedStore] = useState<StoreId | 'all'>('all');
-  const [selectedProductForModal, setSelectedProductForModal] = useState<Product | null>(null);
-  const [isCartDrawerOpen, setIsCartDrawerOpen] = useState<boolean>(false);
-  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState<boolean>(false);
-
-  const [refreshCounter, setRefreshCounter] = useState(0);
-  const refreshData = useCallback(() => {
-    setRefreshCounter(prev => prev + 1);
-  }, []);
-
-  // Settings & Stores
   const [settings, setSettings] = useState<AppSettings>(() => StorageService.getSettings());
   const [stores, setStores] = useState<Store[]>(() => StorageService.getStores());
-  const [users, setUsers] = useState<User[]>(() => StorageService.getUsers());
-  const [currentUser, setCurrentUser] = useState<User>(() => StorageService.getCurrentUser());
+  const [users, setUsers] = useState<User[]>([]);
+  const [currentUser, setCurrentUser] = useState<User>({
+    id: 'guest',
+    name: 'زائر المتجر',
+    email: '',
+    phone: '',
+    role: 'Sales',
+    active: false,
+  });
 
-  // Active Cashier Shift
+  useEffect(() => {
+    if (userProfile) {
+      const roleLabels: Record<string, User['role']> = {
+        owner: 'Owner',
+        admin: 'Admin',
+        cashier: 'Cashier',
+        inventory_manager: 'Inventory Manager',
+        delivery: 'Delivery',
+      };
+      setCurrentUser({
+        id: userProfile.uid,
+        name: userProfile.displayName,
+        email: userProfile.email,
+        phone: userProfile.phone || '',
+        role: roleLabels[userProfile.role] || 'Sales',
+        storeId: userProfile.storeId === 'all' ? undefined : userProfile.storeId,
+        active: userProfile.active,
+        avatar: userProfile.avatar,
+      });
+    } else if (firebaseUser) {
+      setCurrentUser({
+        id: firebaseUser.uid,
+        name: firebaseUser.displayName || 'مستخدم مسجل',
+        email: firebaseUser.email || '',
+        phone: firebaseUser.phoneNumber || '',
+        role: 'Sales',
+        active: false,
+      });
+    } else {
+      setCurrentUser({
+        id: 'guest',
+        name: 'زائر المتجر',
+        email: '',
+        phone: '',
+        role: 'Sales',
+        active: false,
+      });
+    }
+  }, [userProfile, firebaseUser]);
+
+  const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('albasha_theme_mode');
+      if (saved === 'light' || saved === 'dark') return saved;
+      return settings.themeMode || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const toggleThemeMode = useCallback(() => {
+    setThemeMode((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('albasha_theme_mode', next);
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (themeMode === 'light') {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    } else {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    }
+  }, [themeMode]);
+
+  const [activeCurrency, setActiveCurrencyState] = useState<'YER' | 'SAR' | 'USD'>(() => {
+    try {
+      const saved = localStorage.getItem('albasha_active_currency');
+      if (saved === 'YER' || saved === 'SAR' || saved === 'USD') return saved;
+      return settings.activeCurrency || 'YER';
+    } catch {
+      return 'YER';
+    }
+  });
+
+  const setActiveCurrency = useCallback((currency: 'YER' | 'SAR' | 'USD') => {
+    setActiveCurrencyState(currency);
+    try {
+      localStorage.setItem('albasha_active_currency', currency);
+    } catch {}
+  }, []);
+
+  const formatPrice = useCallback(
+    (amountInYER: number, forcedCurrency?: 'YER' | 'SAR' | 'USD') => {
+      const curr = forcedCurrency || activeCurrency;
+      const rates = settings.exchangeRates || { YER: 1, SAR: 430, USD: 1630 };
+      if (curr === 'SAR') {
+        const val = amountInYER / (rates.SAR || 430);
+        return `${Math.round(val).toLocaleString('ar-SA')} ر.س`;
+      }
+      if (curr === 'USD') {
+        const val = amountInYER / (rates.USD || 1630);
+        return `$${(Math.round(val * 100) / 100).toLocaleString('en-US')}`;
+      }
+      return `${Math.round(amountInYER).toLocaleString('ar-YE')} ر.ي`;
+    },
+    [activeCurrency, settings.exchangeRates]
+  );
+
   const [activeShift, setActiveShift] = useState<CashierShift | undefined>(() => StorageService.getActiveShift());
 
   const refreshActiveShift = useCallback(() => {
     setActiveShift(StorageService.getActiveShift());
   }, []);
 
-  // Cart
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem('albasha_cart_v1');
@@ -178,7 +430,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
 
-  // Sync cart to storage
   useEffect(() => {
     try {
       localStorage.setItem('albasha_cart_v1', JSON.stringify(cart));
@@ -187,128 +438,208 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [cart]);
 
-  // Toast System
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const showToast = useCallback((toast: Omit<Toast, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    setToasts(prev => [...prev, { ...toast, id }]);
+    setToasts((prev) => [...prev, { ...toast, id }]);
     setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
+      setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
   }, []);
 
   const removeToast = useCallback((id: string) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Sync state on refreshCounter change
+  const toggleWishlist = useCallback(
+    (productId: string) => {
+      const res = StorageService.toggleWishlistItem(productId);
+      setWishlistIds(res.ids);
+      showToast({
+        type: 'info',
+        title: res.saved ? 'تمت الإضافة إلى المفضلة' : 'تمت الإزالة من المفضلة',
+      });
+    },
+    [showToast]
+  );
+
+  const toggleCompare = useCallback(
+    (productId: string) => {
+      const res = StorageService.toggleCompareItem(productId);
+      if (res.limitReached) {
+        showToast({
+          type: 'warning',
+          title: 'الحد الأقصى للمقارنة 4 منتجات',
+          message: 'احذف منتجاً من شاشة المقارنة لإضافة منتج جديد',
+        });
+        return;
+      }
+      setCompareIds(res.ids);
+      showToast({
+        type: res.added ? 'success' : 'info',
+        title: res.added ? 'تمت الإضافة إلى المقارنة' : 'تمت الإزالة من المقارنة',
+      });
+    },
+    [showToast]
+  );
+
+  const clearCompare = useCallback(() => {
+    StorageService.clearCompareIds();
+    setCompareIds([]);
+    showToast({ type: 'info', title: 'تم إفراغ قائمة المقارنة' });
+  }, [showToast]);
+
   useEffect(() => {
     setSettings(StorageService.getSettings());
     setStores(StorageService.getStores());
     setUsers(StorageService.getUsers());
-    setCurrentUser(StorageService.getCurrentUser());
     setActiveShift(StorageService.getActiveShift());
   }, [refreshCounter]);
 
-  const updateSettings = useCallback((newSettings: AppSettings) => {
-    StorageService.saveSettings(newSettings);
-    setSettings(newSettings);
-    refreshData();
-    showToast({ type: 'success', title: 'تم حفظ الإعدادات بنجاح' });
-  }, [refreshData, showToast]);
+  const updateSettings = useCallback(
+    (newSettings: AppSettings) => {
+      StorageService.saveSettings(newSettings);
+      setSettings(newSettings);
+      refreshData();
+      showToast({ type: 'success', title: 'تم حفظ الإعدادات ومزامنتها سحابياً بنجاح' });
+    },
+    [refreshData, showToast]
+  );
 
-  const switchUser = useCallback((userId: string) => {
-    StorageService.setCurrentUserId(userId);
-    const u = StorageService.getCurrentUser();
-    setCurrentUser(u);
-    refreshData();
-    showToast({ type: 'info', title: `تم التبديل إلى المستخدم: ${u.name}`, message: `الدور: ${u.role}` });
-  }, [refreshData, showToast]);
+  const updateStore = useCallback(
+    (store: Store) => {
+      StorageService.saveStore(store);
+      setStores(StorageService.getStores());
+      refreshData();
+      showToast({ type: 'success', title: `تم تحديث بيانات قسم "${store.nameAr}"` });
+    },
+    [refreshData, showToast]
+  );
 
-  const openShift = useCallback((storeId: StoreId, openingCash: number) => {
-    const s = StorageService.openShift(storeId, currentUser.id, currentUser.name, openingCash);
-    setActiveShift(s);
-    refreshData();
-    showToast({ type: 'success', title: 'تم فتح وردية الكاشير بنجاح', message: `العهدة: ${openingCash} ر.س` });
-  }, [currentUser, refreshData, showToast]);
+  const updateStores = useCallback(
+    (newStores: Store[]) => {
+      StorageService.saveStores(newStores);
+      setStores(newStores);
+      refreshData();
+      showToast({ type: 'success', title: 'تم تحديث كافة الأقسام بنجاح' });
+    },
+    [refreshData, showToast]
+  );
 
-  const closeShift = useCallback((actualCash: number, notes?: string) => {
-    if (!activeShift) return;
-    const closed = StorageService.closeShift(activeShift.id, actualCash, notes);
-    setActiveShift(undefined);
-    refreshData();
-    showToast({
-      type: 'warning',
-      title: 'تم إغلاق وردية الكاشير',
-      message: `الفارق المالي: ${closed.difference ?? 0} ر.س`,
-    });
-  }, [activeShift, refreshData, showToast]);
+  const switchUser = useCallback(
+    (_userId: string) => {
+      showToast({
+        type: 'warning',
+        title: 'تبديل المستخدم المحلي معطل أمنياً',
+        message: 'يتم تحديد الهوية والصلاحيات عبر تسجيل الدخول الحقيقي في Firebase Auth فقط.',
+      });
+    },
+    [showToast]
+  );
 
-  // Cart operations
-  const addToCart = useCallback((product: Product, variant?: ProductVariant, quantity = 1) => {
-    // Check available stock
-    const currentStock = variant ? variant.stock : product.stock;
-    if (currentStock <= 0) {
-      showToast({ type: 'error', title: 'المنتج نافد من المخزون حاليًا' });
-      return;
-    }
+  const openShift = useCallback(
+    (storeId: StoreId, openingCash: number) => {
+      const s = StorageService.openShift(storeId, currentUser.id, currentUser.name, openingCash);
+      setActiveShift(s);
+      refreshData();
+      showToast({
+        type: 'success',
+        title: 'تم فتح وردية الكاشير بنجاح',
+        message: `العهدة: ${formatPrice(openingCash)}`,
+      });
+    },
+    [currentUser, refreshData, showToast, formatPrice]
+  );
 
-    setCart(prev => {
-      const existingIdx = prev.findIndex(item => 
-        item.product.id === product.id && 
-        ((!variant && !item.variant) || (variant && item.variant?.id === variant.id))
-      );
+  const closeShift = useCallback(
+    (actualCash: number, notes?: string) => {
+      if (!activeShift) return;
+      const closed = StorageService.closeShift(activeShift.id, actualCash, notes);
+      setActiveShift(undefined);
+      refreshData();
+      showToast({
+        type: 'warning',
+        title: 'تم إغلاق وردية الكاشير',
+        message: `الفارق المالي: ${formatPrice(closed.difference ?? 0)}`,
+      });
+    },
+    [activeShift, refreshData, showToast, formatPrice]
+  );
 
-      if (existingIdx > -1) {
-        const updated = [...prev];
-        const newQty = updated[existingIdx].quantity + quantity;
-        if (newQty > currentStock) {
-          showToast({ type: 'warning', title: `الكمية المطلوبة تتجاوز المخزون المتوفر (${currentStock})` });
-          updated[existingIdx].quantity = currentStock;
-        } else {
-          updated[existingIdx].quantity = newQty;
-          showToast({ type: 'success', title: `تمت زيادة الكمية في السلة (${updated[existingIdx].quantity})` });
-        }
-        return updated;
-      } else {
-        const itemQty = Math.min(quantity, currentStock);
-        showToast({ type: 'success', title: `تمت إضافة "${product.nameAr}" إلى السلة` });
-        return [...prev, { product, variant, quantity: itemQty }];
+  const addToCart = useCallback(
+    (product: Product, variant?: ProductVariant, quantity = 1) => {
+      const currentStock = variant ? variant.stock : product.stock;
+      if (currentStock <= 0 && !product.allowBackorder) {
+        showToast({ type: 'error', title: 'المنتج نافد من المخزون حاليًا' });
+        return;
       }
-    });
-  }, [showToast]);
+
+      setCart((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) =>
+            item.product.id === product.id &&
+            ((!variant && !item.variant) || (variant && item.variant?.id === variant.id))
+        );
+
+        if (existingIdx > -1) {
+          const updated = [...prev];
+          const newQty = updated[existingIdx].quantity + quantity;
+          if (!product.allowBackorder && newQty > currentStock) {
+            showToast({ type: 'warning', title: `الكمية المطلوبة تتجاوز المخزون المتوفر (${currentStock})` });
+            updated[existingIdx].quantity = currentStock;
+          } else {
+            updated[existingIdx].quantity = newQty;
+            showToast({ type: 'success', title: `تمت زيادة الكمية في السلة (${updated[existingIdx].quantity})` });
+          }
+          return updated;
+        } else {
+          const itemQty = product.allowBackorder ? quantity : Math.min(quantity, currentStock);
+          showToast({ type: 'success', title: `تمت إضافة "${product.nameAr}" إلى السلة` });
+          return [...prev, { product, variant, quantity: itemQty }];
+        }
+      });
+    },
+    [showToast]
+  );
 
   const updateCartQuantity = useCallback((productId: string, variantId: string | undefined, quantity: number) => {
-    setCart(prev => {
+    setCart((prev) => {
       if (quantity <= 0) {
-        return prev.filter(item => 
-          !(item.product.id === productId && ((!variantId && !item.variant) || (item.variant?.id === variantId)))
+        return prev.filter(
+          (item) => !(item.product.id === productId && ((!variantId && !item.variant) || (item.variant?.id === variantId)))
         );
       }
-      return prev.map(item => {
+      return prev.map((item) => {
         if (item.product.id === productId && ((!variantId && !item.variant) || (item.variant?.id === variantId))) {
           const maxStock = item.variant ? item.variant.stock : item.product.stock;
-          return { ...item, quantity: Math.min(quantity, maxStock) };
+          return {
+            ...item,
+            quantity: item.product.allowBackorder ? quantity : Math.min(quantity, maxStock),
+          };
         }
         return item;
       });
     });
   }, []);
 
-  const removeFromCart = useCallback((productId: string, variantId?: string) => {
-    setCart(prev => prev.filter(item => 
-      !(item.product.id === productId && ((!variantId && !item.variant) || (item.variant?.id === variantId)))
-    ));
-    showToast({ type: 'info', title: 'تم حذف المنتج من السلة' });
-  }, [showToast]);
+  const removeFromCart = useCallback(
+    (productId: string, variantId?: string) => {
+      setCart((prev) =>
+        prev.filter(
+          (item) => !(item.product.id === productId && ((!variantId && !item.variant) || (item.variant?.id === variantId)))
+        )
+      );
+      showToast({ type: 'info', title: 'تم حذف المنتج من السلة' });
+    },
+    [showToast]
+  );
 
   const clearCart = useCallback(() => {
     setCart([]);
     setAppliedCoupon(null);
   }, []);
 
-  // Cart financial calculations
   const cartSubtotal = cart.reduce((acc, item) => {
     const price = item.variant ? item.variant.price : item.product.sellingPrice;
     return acc + price * item.quantity;
@@ -326,23 +657,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }
 
-  const isFreeShippingByCoupon = appliedCoupon?.discountType === 'free_shipping' && cartSubtotal >= (appliedCoupon?.minOrder || 0);
+  const isFreeShippingByCoupon =
+    appliedCoupon?.discountType === 'free_shipping' && cartSubtotal >= (appliedCoupon?.minOrder || 0);
   const isFreeShippingByThreshold = cartSubtotal >= settings.freeShippingThreshold && cartSubtotal > 0;
-  const cartShippingFee = (isFreeShippingByCoupon || isFreeShippingByThreshold || cartSubtotal === 0) ? 0 : settings.defaultShippingFee;
+  const cartShippingFee =
+    isFreeShippingByCoupon || isFreeShippingByThreshold || cartSubtotal === 0 ? 0 : settings.defaultShippingFee;
 
   const cartTotal = Math.max(0, cartSubtotal - cartDiscount + cartShippingFee);
 
-  const applyCouponCode = useCallback((code: string) => {
-    const res = StorageService.validateCoupon(code, cartSubtotal);
-    if (res.valid && res.coupon) {
-      setAppliedCoupon(res.coupon);
-      showToast({ type: 'success', title: 'تم تطبيق الكوبون بنجاح!', message: res.message });
-      return { success: true, message: res.message };
-    } else {
-      showToast({ type: 'error', title: 'تعذر تطبيق الكوبون', message: res.message });
-      return { success: false, message: res.message };
-    }
-  }, [cartSubtotal, showToast]);
+  const applyCouponCode = useCallback(
+    (code: string) => {
+      const res = StorageService.validateCoupon(code, cartSubtotal);
+      if (res.valid && res.coupon) {
+        setAppliedCoupon(res.coupon);
+        showToast({ type: 'success', title: 'تم تطبيق الكوبون بنجاح!', message: res.message });
+        return { success: true, message: res.message };
+      } else {
+        showToast({ type: 'error', title: 'تعذر تطبيق الكوبون', message: res.message });
+        return { success: false, message: res.message };
+      }
+    },
+    [cartSubtotal, showToast]
+  );
 
   const removeCoupon = useCallback(() => {
     setAppliedCoupon(null);
@@ -358,11 +694,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAdminTab,
         selectedStore,
         setSelectedStore,
+        selectedCategory,
+        setSelectedCategory,
         selectedProductForModal,
         setSelectedProductForModal,
+        wishlistIds,
+        toggleWishlist,
+        compareIds,
+        toggleCompare,
+        clearCompare,
         stores,
+        updateStore,
+        updateStores,
         settings,
         updateSettings,
+        themeMode,
+        toggleThemeMode,
+        activeCurrency,
+        setActiveCurrency,
+        formatPrice,
         currentUser,
         switchUser,
         users,
@@ -401,8 +751,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 export const useApp = () => {
   const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
-  }
+  if (!context) throw new Error('useApp must be used within an AppProvider');
   return context;
 };

@@ -1,457 +1,352 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * ALBASHA WORLD - Storefront Home & Direct Department/Category Catalog View
  */
 
 import React, { useState, useMemo } from 'react';
 import {
-  Flame,
-  Zap,
-  Sparkles,
-  Gift,
-  Heart,
   Search,
-  SlidersHorizontal,
   ChevronLeft,
-  ShoppingBag,
-  ArrowRight,
-  ShieldCheck,
   Award,
-  Truck,
   MessageCircle,
-  Clock,
   MapPin,
   Phone,
   Mail,
+  Wallet,
+  Home,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
-import { StoreId, Product } from '../../types';
+import { HeroSlider } from './HeroSlider';
+import { NewsTickerBar } from './NewsTickerBar';
+import { ProductCard } from './ProductCard';
+import {
+  DepartmentCarouselsSection,
+  OffersSection,
+  PopularProductsSection,
+  StoreFeaturesSection,
+  PollsSection,
+  MagazineSection,
+  ContactSection,
+} from './HomeModules';
 
 export const StorefrontHome: React.FC = () => {
   const {
     stores,
     selectedStore,
     setSelectedStore,
-    setSelectedProductForModal,
-    addToCart,
+    selectedCategory,
+    setSelectedCategory,
     settings,
-    setIsGlobalSearchOpen,
     refreshCounter,
+    setMainView,
   } = useApp();
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'featured' | 'price_low' | 'price_high' | 'newest'>('featured');
+  const [showAllCatalogOnHome, setShowAllCatalogOnHome] = useState<boolean>(false);
 
-  // Fetch live products
+  const isFilteredView =
+    selectedStore !== 'all' || selectedCategory !== 'all' || showAllCatalogOnHome || searchQuery.trim().length > 0;
+
   const products = useMemo(() => {
     return StorageService.getProducts({
       storeId: selectedStore === 'all' ? undefined : selectedStore,
       categoryId: selectedCategory,
       search: searchQuery,
-    });
+    }).filter((p) => p.status === 'active');
   }, [selectedStore, selectedCategory, searchQuery, refreshCounter]);
 
-  // Categories for active store
   const categories = useMemo(() => {
     return StorageService.getCategories(selectedStore === 'all' ? undefined : selectedStore);
   }, [selectedStore, refreshCounter]);
 
-  // Offers
-  const offers = useMemo(() => {
-    return StorageService.getOffers().filter(o => o.active);
-  }, [refreshCounter]);
-
-  // Sort products
   const sortedProducts = useMemo(() => {
     const list = [...products];
-    if (sortBy === 'price_low') {
-      list.sort((a, b) => a.sellingPrice - b.sellingPrice);
-    } else if (sortBy === 'price_high') {
-      list.sort((a, b) => b.sellingPrice - a.sellingPrice);
-    } else if (sortBy === 'newest') {
-      list.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
-    }
+    if (sortBy === 'price_low') list.sort((a, b) => a.sellingPrice - b.sellingPrice);
+    else if (sortBy === 'price_high') list.sort((a, b) => b.sellingPrice - a.sellingPrice);
+    else if (sortBy === 'newest') list.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
     return list;
   }, [products, sortBy]);
 
-  const getStoreIcon = (id: StoreId) => {
-    switch (id) {
-      case 'shisha': return <Flame className="w-5 h-5 text-amber-500" />;
-      case 'vape': return <Zap className="w-5 h-5 text-cyan-400" />;
-      case 'perfume': return <Sparkles className="w-5 h-5 text-yellow-400" />;
-      case 'boutique': return <Gift className="w-5 h-5 text-rose-400" />;
-      case 'pets': return <Heart className="w-5 h-5 text-emerald-400" />;
-    }
-  };
-
-  const activeStoreObj = stores.find(s => s.id === selectedStore);
+  const activeStoreObj = stores.find((s) => s.id === selectedStore);
+  const activeCategoryObj = categories.find((c) => c.id === selectedCategory);
 
   const handleWhatsAppClick = () => {
     const text = 'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.';
-    const url = `https://wa.me/${settings.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+    const url = `https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank');
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Hero Section */}
-      <section className="relative w-full min-h-[460px] sm:min-h-[520px] flex items-center overflow-hidden border-b border-zinc-800">
-        <div className="absolute inset-0 z-0">
-          <img
-            src={activeStoreObj ? activeStoreObj.coverImage : '/src/assets/images/hero_albasha_luxury_1790188129193.jpg'}
-            alt="عالم الباشا"
-            className="w-full h-full object-cover object-center filter brightness-[0.38] scale-105 transition-all duration-700"
+    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col transition-colors duration-300">
+      {/* Main Homepage Experience vs Focused Department/Category Page */}
+      {!isFilteredView ? (
+        <>
+          {/* 1. Cinema Mobile-Vertical Hero Slider */}
+          <HeroSlider />
+
+          {/* 2. Animated News & Categories Ticker */}
+          <NewsTickerBar />
+
+          {/* 3. Per-Department Category Carousels */}
+          <DepartmentCarouselsSection />
+
+          {/* 4. Featured Offers Horizontal Ad Cards */}
+          <OffersSection />
+
+          {/* 5. Popular Products Showcase (Bestsellers, Most Requested, Offers, New) */}
+          <PopularProductsSection
+            onBrowseAll={() => {
+              setShowAllCatalogOnHome(true);
+              setTimeout(() => {
+                document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
+              }, 80);
+            }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/90 via-zinc-950/40 to-transparent" />
-        </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 text-right w-full">
-          <div className="max-w-2xl space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold backdrop-blur-sm">
-              <Award className="w-4 h-4" />
-              <span>{activeStoreObj ? activeStoreObj.badge : 'العلامة التجارية الأولى في التجارة المتكاملة'}</span>
+          {/* 6. Store Features Module */}
+          <StoreFeaturesSection />
+
+          {/* 7. Interactive Community Polls */}
+          <PollsSection />
+
+          {/* 8. Albasha Magazine / Blog with Linked Products */}
+          <MagazineSection />
+
+          {/* 9. Contact Us Module */}
+          <ContactSection />
+        </>
+      ) : (
+        /* Focused Department / Category Catalog Page */
+        <>
+          {/* Department Banner */}
+          <section className="relative w-full min-h-[210px] sm:min-h-[280px] flex items-center overflow-hidden border-b border-zinc-200 dark:border-zinc-800">
+            <div className="absolute inset-0 z-0">
+              <img
+                src={activeStoreObj ? activeStoreObj.coverImage : '/src/assets/images/hero_welcome_albasha_1797243673890.jpg'}
+                alt={activeStoreObj?.nameAr || 'عالم الباشا'}
+                className="w-full h-full object-cover object-center filter brightness-[0.35] scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/90 via-zinc-950/40 to-transparent" />
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight">
-              {activeStoreObj ? activeStoreObj.nameAr : 'عالم الباشا | ALBASHA WORLD'}
-            </h1>
-
-            <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-xl">
-              {activeStoreObj
-                ? activeStoreObj.description
-                : 'خمسة عوالم تجارية استثنائية في وجهة واحدة: الشيش الملكية، أجهزة وسوائل الفيب الأصلية، نوادر العود والمسك، تحف وهدايا البوتيك، ومستلزمات الحيوانات الأليفة الفاخرة.'}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                onClick={() => {
-                  const el = document.getElementById('products-section');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-sm shadow-xl shadow-amber-500/20 transition flex items-center gap-2"
-              >
-                <span>تصفح المنتجات</span>
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              <button
-                onClick={handleWhatsAppClick}
-                className="px-5 py-3 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-white font-bold text-sm border border-zinc-700/80 backdrop-blur transition flex items-center gap-2"
-              >
-                <MessageCircle className="w-4 h-4 text-emerald-400" />
-                <span>طلب مباشر عبر واتساب</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* The 5 Department Cards (Visual Showcase) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-10 relative z-20 w-full">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-          {stores.map((store) => {
-            const isSelected = selectedStore === store.id;
-
-            return (
-              <div
-                key={store.id}
-                onClick={() => {
-                  if (isSelected) {
+            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 text-right w-full space-y-3">
+              {/* Breadcrumb */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
+                <button
+                  onClick={() => {
                     setSelectedStore('all');
                     setSelectedCategory('all');
-                  } else {
-                    setSelectedStore(store.id);
+                    setShowAllCatalogOnHome(false);
+                    setSearchQuery('');
+                  }}
+                  className="inline-flex items-center gap-1 hover:text-pink-400 font-bold transition"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>الرئيسية</span>
+                </button>
+                {activeStoreObj && (
+                  <>
+                    <ChevronLeft className="w-3.5 h-3.5 text-zinc-500" />
+                    <button
+                      onClick={() => setSelectedCategory('all')}
+                      className="hover:text-pink-400 font-bold transition"
+                    >
+                      {activeStoreObj.nameAr}
+                    </button>
+                  </>
+                )}
+                {activeCategoryObj && (
+                  <>
+                    <ChevronLeft className="w-3.5 h-3.5 text-zinc-500" />
+                    <span className="text-pink-400 font-black">{activeCategoryObj.nameAr}</span>
+                  </>
+                )}
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-600/25 border border-pink-400/40 text-pink-200 text-xs font-bold">
+                <Award className="w-3.5 h-3.5 text-pink-400" />
+                <span>{activeStoreObj ? activeStoreObj.badge : 'كتالوج عالم الباشا الكامل'}</span>
+              </div>
+
+              <h1 className="text-2xl sm:text-4xl font-black text-white">
+                {activeCategoryObj
+                  ? activeCategoryObj.nameAr
+                  : activeStoreObj
+                  ? activeStoreObj.nameAr
+                  : 'جميع منتجات عالم الباشا'}
+              </h1>
+
+              {activeStoreObj && (
+                <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
+                  {activeStoreObj.description}
+                </p>
+              )}
+            </div>
+          </section>
+
+          {/* Catalog Controls & Grid */}
+          <section id="catalog-section" className="max-w-7xl mx-auto px-3 sm:px-6 py-8 w-full flex-1">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    setSelectedStore('all');
                     setSelectedCategory('all');
-                  }
-                }}
-                style={{
-                  borderColor: isSelected ? store.accentColor : undefined,
-                }}
-                className={`group relative rounded-2xl overflow-hidden cursor-pointer p-4 border transition-all duration-300 flex flex-col justify-between min-h-[140px] shadow-lg ${
-                  isSelected
-                    ? 'bg-zinc-900 ring-2 ring-amber-500/50 scale-[1.02]'
-                    : 'bg-zinc-900/90 hover:bg-zinc-900 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center border shadow"
-                    style={{
-                      backgroundColor: store.accentBg,
-                      borderColor: store.accentBorder,
-                    }}
-                  >
-                    {getStoreIcon(store.id)}
-                  </div>
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: store.accentBg,
-                      color: store.accentColor,
-                    }}
-                  >
-                    {store.badge}
-                  </span>
+                    setShowAllCatalogOnHome(false);
+                    setSearchQuery('');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-pink-500 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Home className="w-3.5 h-3.5 text-pink-500" />
+                  <span>العودة للرئيسية</span>
+                </button>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 font-bold">
+                  {sortedProducts.length} منتج متاح
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="ابحث داخل القسم..."
+                    className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl pr-9 pl-3 py-2 text-xs text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-pink-500"
+                  />
                 </div>
 
-                <div className="mt-3 text-right">
-                  <h3 className="text-sm font-black text-white group-hover:text-amber-400 transition">
-                    {store.nameAr}
-                  </h3>
-                  <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
-                    {store.tagline}
-                  </p>
-                </div>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-pink-500"
+                >
+                  <option value="featured">المميزة أولاً</option>
+                  <option value="price_low">الأقل سعراً</option>
+                  <option value="price_high">الأعلى سعراً</option>
+                  <option value="newest">الوصل حديثاً</option>
+                </select>
               </div>
-            );
-          })}
-        </div>
-      </section>
+            </div>
 
-      {/* Active Promo Offers Carousel Banner */}
-      {offers.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 w-full">
-          <div className="rounded-2xl bg-gradient-to-r from-amber-500/20 via-zinc-900 to-zinc-900 border border-amber-500/30 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3 text-right">
-              <div className="p-2.5 rounded-xl bg-amber-500 text-black font-black">
-                <Sparkles className="w-5 h-5" />
+            {/* Category Filter Chips */}
+            {categories.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-4 mb-5">
+                <button
+                  onClick={() => setSelectedCategory('all')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition whitespace-nowrap border ${
+                    selectedCategory === 'all'
+                      ? 'bg-pink-600 text-white border-pink-500 shadow'
+                      : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  الكل
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap border ${
+                      selectedCategory === cat.id
+                        ? 'bg-pink-600 text-white border-pink-500 shadow'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+                    }`}
+                  >
+                    {cat.nameAr}
+                  </button>
+                ))}
               </div>
-              <div>
-                <span className="text-xs font-bold text-amber-400">عروض وتخفيضات عالم الباشا الحالية</span>
-                <h3 className="text-sm sm:text-base font-black text-white">{offers[0].title}</h3>
+            )}
+
+            {sortedProducts.length === 0 ? (
+              <div className="py-20 text-center text-zinc-500 space-y-3 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
+                  لا توجد منتجات مطابقة في هذا التصنيف
+                </p>
+                <button
+                  onClick={() => {
+                    setSelectedStore('all');
+                    setSelectedCategory('all');
+                    setShowAllCatalogOnHome(false);
+                    setSearchQuery('');
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-pink-600 text-white text-xs font-black hover:bg-pink-500 transition"
+                >
+                  العودة للصفحة الرئيسية
+                </button>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-zinc-400">كوبون إضافي: <strong className="text-white font-mono">BASHA10</strong></span>
-              <button
-                onClick={() => {
-                  setSelectedStore('perfume');
-                  const el = document.getElementById('products-section');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold transition whitespace-nowrap"
-              >
-                تسوق العرض الآن
-              </button>
-            </div>
-          </div>
-        </section>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+                {sortedProducts.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            )}
+          </section>
+        </>
       )}
 
-      {/* Main Catalog & Filter Section */}
-      <section id="products-section" className="max-w-7xl mx-auto px-4 sm:px-6 py-12 w-full flex-1">
-        {/* Filter Controls Header */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6 pb-4 border-b border-zinc-800">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-black text-white">
-              {selectedStore === 'all'
-                ? 'جميع منتجات عالم الباشا'
-                : activeStoreObj?.nameAr}
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              عرض {sortedProducts.length} منتج متوفر بالمخزن
-            </p>
-          </div>
+      {/* Floating WhatsApp Quick Action */}
+      <button
+        onClick={handleWhatsAppClick}
+        className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30 p-3 sm:p-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white shadow-2xl flex items-center justify-center transition-transform hover:scale-110 active:scale-95"
+        title="تواصل معنا فورياً عبر واتساب"
+      >
+        <MessageCircle className="w-5 h-5 sm:w-6 sm:h-6" />
+      </button>
 
-          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-            {/* Search Input */}
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث بالاسم أو الباركود..."
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
-              />
+      {/* Luxury Aden Footer */}
+      <footer className="w-full border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 mt-auto text-zinc-600 dark:text-zinc-400 text-xs pb-24 md:pb-24 transition-colors">
+        <div className="border-b border-zinc-200 dark:border-zinc-900 bg-zinc-50 dark:bg-zinc-900/50 py-4 px-4 sm:px-6">
+          <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 text-center md:text-right">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
+              <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                وسائل الدفع والمحافظ الرقمية المعتمدة في عدن:
+              </span>
             </div>
-
-            {/* Sort Selector */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
-            >
-              <option value="featured">المميزة أولاً</option>
-              <option value="price_low">الأقل سعراً</option>
-              <option value="price_high">الأعلى سعراً</option>
-              <option value="newest">الوصل حديثاً</option>
-            </select>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {['بنك الكريمي (حاسب)', 'محفظة جوالي', 'ون كاش OneCash', 'محفظة فلوسك', 'بنك القطيبي', 'بنك البسيري', 'الدفع عند الاستلام (COD)'].map((w, idx) => (
+                <span
+                  key={idx}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-200 text-[11px] font-bold shadow-sm"
+                >
+                  {w}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Categories Bar */}
-        {categories.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-6 scrollbar-none">
-            <button
-              onClick={() => setSelectedCategory('all')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap border ${
-                selectedCategory === 'all'
-                  ? 'bg-amber-500 text-black border-amber-500 shadow'
-                  : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
-              }`}
-            >
-              الكل ({products.length})
-            </button>
-
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap border ${
-                  selectedCategory === cat.id
-                    ? 'bg-amber-500 text-black border-amber-500 shadow'
-                    : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
-                }`}
-              >
-                {cat.nameAr}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Products Grid */}
-        {sortedProducts.length === 0 ? (
-          <div className="py-20 text-center text-zinc-500 space-y-3">
-            <p className="text-base font-bold text-zinc-400">لا توجد منتجات مطابقة لخيارات البحث</p>
-            <p className="text-xs">جرّب تغيير التصنيف أو مسح نص البحث</p>
-            <button
-              onClick={() => {
-                setSelectedStore('all');
-                setSelectedCategory('all');
-                setSearchQuery('');
-              }}
-              className="px-4 py-2 rounded-xl bg-zinc-800 text-amber-400 text-xs font-bold hover:bg-zinc-700 transition"
-            >
-              عرض جميع المنتجات
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
-            {sortedProducts.map((product) => {
-              const discount = product.comparePrice && product.comparePrice > product.sellingPrice
-                ? Math.round(((product.comparePrice - product.sellingPrice) / product.comparePrice) * 100)
-                : 0;
-
-              return (
-                <div
-                  key={product.id}
-                  className="group rounded-2xl bg-zinc-900 border border-zinc-800/80 hover:border-zinc-700 overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-2xl hover:shadow-amber-500/5"
-                >
-                  {/* Image container */}
-                  <div
-                    onClick={() => setSelectedProductForModal(product)}
-                    className="relative aspect-square overflow-hidden bg-zinc-950 cursor-pointer"
-                  >
-                    <img
-                      src={product.mainImage}
-                      alt={product.nameAr}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-
-                    {/* Discount & Tags */}
-                    <div className="absolute top-2.5 right-2.5 flex flex-col gap-1 items-end">
-                      {discount > 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10px] shadow">
-                          -{discount}%
-                        </span>
-                      )}
-                      {product.bestseller && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500 text-black font-black text-[10px] shadow">
-                          الأكثر مبيعًا
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Store badge */}
-                    <div className="absolute bottom-2.5 right-2.5">
-                      <span className="px-2 py-0.5 rounded-md bg-black/70 backdrop-blur text-zinc-300 text-[9px] font-semibold">
-                        {stores.find(s => s.id === product.storeId)?.nameAr}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Body details */}
-                  <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between text-right">
-                    <div>
-                      <span className="text-[10px] font-bold text-amber-400/90 uppercase tracking-wider">
-                        {product.brand}
-                      </span>
-                      <h3
-                        onClick={() => setSelectedProductForModal(product)}
-                        className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-400 transition line-clamp-2 mt-1 cursor-pointer"
-                      >
-                        {product.nameAr}
-                      </h3>
-                      <p className="text-[11px] text-zinc-400 line-clamp-1 mt-1">
-                        {product.shortDescription}
-                      </p>
-                    </div>
-
-                    {/* Price & Action */}
-                    <div className="pt-3 mt-3 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                      <div className="text-right">
-                        <span className="text-sm sm:text-base font-black text-amber-400 tabular-nums">
-                          {product.sellingPrice} <span className="text-[11px] font-bold">ر.س</span>
-                        </span>
-                        {product.comparePrice && product.comparePrice > product.sellingPrice && (
-                          <span className="block text-[10px] text-zinc-500 line-through tabular-nums">
-                            {product.comparePrice} ر.س
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        onClick={() => addToCart(product)}
-                        disabled={product.stock <= 0}
-                        className="p-2 sm:px-3 sm:py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed shadow"
-                        title="إضافة سريعة للسلة"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">أضف</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Floating WhatsApp Quick Action Button */}
-      <button
-        onClick={handleWhatsAppClick}
-        className="fixed bottom-5 right-5 z-30 p-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white shadow-2xl flex items-center justify-center transition-transform hover:scale-110"
-        title="تواصل معنا فوريًا عبر واتساب"
-      >
-        <MessageCircle className="w-6 h-6" />
-      </button>
-
-      {/* Luxury Footer */}
-      <footer className="w-full border-t border-zinc-800 bg-zinc-950 mt-auto text-zinc-400 text-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 text-right">
-            {/* Col 1: About */}
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center text-black font-black text-sm">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center text-white font-black text-sm shadow">
                   ب
                 </div>
-                <h3 className="text-base font-bold text-white">عالم الباشا | ALBASHA WORLD</h3>
+                <h3 className="text-base font-black text-zinc-900 dark:text-white">
+                  عالم الباشا | ALBASHA WORLD
+                </h3>
               </div>
-              <p className="text-zinc-400 text-xs leading-relaxed">
-                منظومة تجارية متكاملة تضم خمسة متاجر متخصصة في الشيشة الملكية، أجهزة الفيب، العطور والعود، التحف والهدايا، ومستلزمات الحيوانات الأليفة.
+              <p className="text-zinc-500 dark:text-zinc-400 text-xs leading-relaxed">
+                {settings.footerAbout ||
+                  'منظومة تجارية متكاملة ورائدة في عدن تضم خمسة متاجر متخصصة في الشيشة الملكية، أجهزة الفيب، العطور والعود، التحف والهدايا، ومستلزمات الحيوانات الأليفة.'}
               </p>
-              <p className="text-[11px] text-zinc-500">الرقم الضريبي الموحد: 310009988770003</p>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-500/10 border border-pink-500/20 text-pink-600 dark:text-pink-400 text-[11px] font-bold">
+                <MapPin className="w-3.5 h-3.5" />
+                <span>المركز الرئيسي: {settings.branchOrigin || 'اليمن - عدن - خور مكسر'}</span>
+              </div>
             </div>
 
-            {/* Col 2: Stores */}
             <div className="space-y-2">
-              <h4 className="text-sm font-bold text-white mb-3">أقسام عالم الباشا</h4>
+              <h4 className="text-sm font-black text-zinc-900 dark:text-white mb-3">أقسام عالم الباشا</h4>
               {stores.map((s) => (
                 <button
                   key={s.id}
@@ -459,43 +354,75 @@ export const StorefrontHome: React.FC = () => {
                     setSelectedStore(s.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="block text-zinc-400 hover:text-amber-400 text-xs transition"
+                  className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
                 >
                   {s.nameAr}
                 </button>
               ))}
             </div>
 
-            {/* Col 3: Customer Care */}
             <div className="space-y-2">
-              <h4 className="text-sm font-bold text-white mb-3">خدمة العملاء والضمان</h4>
-              <p className="text-xs text-zinc-400">شحن سريع لكافة مدن المملكة ودول الخليج</p>
-              <p className="text-xs text-zinc-400">ضمان أصالة المنتجات 100%</p>
-              <p className="text-xs text-zinc-400">سياسة استبدال واسترجاع مرنة</p>
-              <p className="text-xs text-zinc-400">فواتير إلكترونية متوافقة مع هيئة الزكاة</p>
+              <h4 className="text-sm font-black text-zinc-900 dark:text-white mb-3">خدمات العملاء</h4>
+              <button
+                onClick={() => setMainView('track')}
+                className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
+              >
+                تتبع حالة الطلب
+              </button>
+              <button
+                onClick={() => setMainView('account')}
+                className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
+              >
+                نقاط الولاء وسجل الطلبات
+              </button>
+              <button
+                onClick={() => setMainView('wishlist')}
+                className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
+              >
+                قائمة المفضلة
+              </button>
+              <button
+                onClick={() => setMainView('compare')}
+                className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
+              >
+                مقارنة المنتجات
+              </button>
             </div>
 
-            {/* Col 4: Contact */}
             <div className="space-y-2.5">
-              <h4 className="text-sm font-bold text-white mb-3">الفروع والتواصل</h4>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+              <h4 className="text-sm font-black text-zinc-900 dark:text-white mb-3">الفروع والتواصل</h4>
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                <MapPin className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
                 <span>{settings.address}</span>
               </div>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Phone className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                <Phone className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
                 <span>{settings.phone}</span>
               </div>
-              <div className="flex items-center gap-2 text-zinc-300">
-                <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                <MessageCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+                <a
+                  href={`https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  واتساب المباشر: {settings.whatsapp}
+                </a>
+              </div>
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+                <Mail className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
                 <span>{settings.email}</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-8 mt-8 border-t border-zinc-900 flex flex-col sm:flex-row items-center justify-between text-zinc-500 text-[11px] gap-2">
-            <p>© {new Date().getFullYear()} عالم الباشا (ALBASHA WORLD). جميع الحقوق محفوظة.</p>
-            <p>منصة تجارة وتشغيل موحدة - E-Commerce · POS · Inventory · Operations</p>
+          <div className="pt-8 mt-8 border-t border-zinc-200 dark:border-zinc-900 flex flex-col sm:flex-row items-center justify-between text-zinc-500 text-[11px] gap-2">
+            <p>
+              {settings.footerCopyright ||
+                `© ${new Date().getFullYear()} عالم الباشا (ALBASHA WORLD) - فرع عدن خور مكسر. جميع الحقوق محفوظة.`}
+            </p>
+            <p>منصة تجارة وتشغيل موحدة — Royal Pink Edition</p>
           </div>
         </div>
       </footer>

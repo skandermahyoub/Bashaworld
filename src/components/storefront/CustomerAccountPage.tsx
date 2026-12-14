@@ -1,0 +1,343 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ALBASHA WORLD - Customer Account, Loyalty Points, Order History & Wishlist (/account & /wishlist)
+ */
+
+import React, { useState, useMemo } from 'react';
+import {
+  Heart,
+  Award,
+  ShoppingBag,
+  RotateCcw,
+  Phone,
+  ArrowRight,
+  Trash2,
+  Package,
+  Sparkles,
+  LogIn,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { StorageService } from '../../services/storage';
+import { Order } from '../../types';
+
+export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist' }> = ({
+  initialTab = 'account',
+}) => {
+  const {
+    wishlistIds,
+    toggleWishlist,
+    addToCart,
+    setSelectedProductForModal,
+    setMainView,
+    formatPrice,
+    showToast,
+    setIsCartDrawerOpen,
+  } = useApp();
+  const { firebaseUser, isAuthenticated, signInWithGoogle } = useAuth();
+
+  const [tab, setTab] = useState<'account' | 'wishlist'>(initialTab);
+  const [phoneLookup, setPhoneLookup] = useState<string>(() => {
+    try {
+      return localStorage.getItem('albasha_customer_phone_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [activePhone, setActivePhone] = useState<string>(phoneLookup);
+
+  const wishlistProducts = useMemo(() => {
+    const all = StorageService.getProducts();
+    return all.filter((p) => wishlistIds.includes(p.id));
+  }, [wishlistIds]);
+
+  const customerProfile = useMemo(() => {
+    if (!activePhone.trim()) return undefined;
+    return StorageService.findCustomerByPhone(activePhone);
+  }, [activePhone]);
+
+  const customerOrders = useMemo(() => {
+    if (!activePhone.trim()) return [];
+    return StorageService.getOrdersByPhone(activePhone);
+  }, [activePhone]);
+
+  const handleLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = phoneLookup.trim();
+    if (clean.replace(/\D/g, '').length < 6) {
+      showToast({ type: 'warning', title: 'يرجى إدخال رقم هاتف صحيح' });
+      return;
+    }
+    setActivePhone(clean);
+    try {
+      localStorage.setItem('albasha_customer_phone_v1', clean);
+    } catch {}
+  };
+
+  const handleReorder = (order: Order) => {
+    let added = 0;
+    for (const item of order.items) {
+      const prod = StorageService.getProductById(item.productId);
+      if (prod && prod.stock > 0) {
+        addToCart(prod, undefined, item.quantity);
+        added++;
+      }
+    }
+    if (added > 0) {
+      setIsCartDrawerOpen(true);
+    } else {
+      showToast({ type: 'warning', title: 'منتجات هذا الطلب غير متوفرة حالياً في المخزون' });
+    }
+  };
+
+  const tierLabels: Record<string, { label: string; badge: string }> = {
+    vip: { label: 'عضوية VIP ملكية', badge: 'bg-pink-500/20 text-pink-600 dark:text-pink-300 border-pink-500/40' },
+    gold: { label: 'العضوية المميزة', badge: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35' },
+    silver: { label: 'العضوية الفضية', badge: 'bg-zinc-400/20 text-zinc-700 dark:text-zinc-200 border-zinc-400/40' },
+    bronze: { label: 'عضوية البداية', badge: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300 border-zinc-500/30' },
+  };
+
+  return (
+    <div className="flex-1 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 py-8 px-4 sm:px-6 pb-28">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white flex items-center gap-2">
+              <Award className="w-6 h-6 text-pink-600 dark:text-pink-400" />
+              <span>حسابي، نقاط الولاء والمفضلة</span>
+            </h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              تابع رصيد نقاطك، طلباتك السابقة، والمنتجات المحفوظة في المفضلة
+            </p>
+          </div>
+          <button
+            onClick={() => setMainView('storefront')}
+            className="px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+            <span>العودة للتسوق</span>
+          </button>
+        </div>
+
+        {/* Sub Tabs */}
+        <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <button
+            onClick={() => setTab('account')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+              tab === 'account'
+                ? 'bg-pink-600 text-white shadow-sm'
+                : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            <span>نقاطي وطلباتي</span>
+          </button>
+          <button
+            onClick={() => setTab('wishlist')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+              tab === 'wishlist'
+                ? 'bg-pink-600 text-white shadow-sm'
+                : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Heart className="w-4 h-4" />
+            <span>المفضلة ({wishlistProducts.length})</span>
+          </button>
+        </div>
+
+        {tab === 'wishlist' ? (
+          wishlistProducts.length === 0 ? (
+            <div className="py-16 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-center space-y-3">
+              <Heart className="w-12 h-12 mx-auto text-zinc-300 dark:text-zinc-700" />
+              <p className="text-sm font-bold text-zinc-700 dark:text-zinc-300">قائمة المفضلة فارغة حالياً</p>
+              <p className="text-xs text-zinc-500">اضغط على أيقونة القلب في أي منتج لحفظه هنا للعودة إليه لاحقاً</p>
+              <button
+                onClick={() => setMainView('storefront')}
+                className="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold"
+              >
+                استكشاف المنتجات
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {wishlistProducts.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col justify-between shadow-sm"
+                >
+                  <div
+                    onClick={() => setSelectedProductForModal(p)}
+                    className="relative aspect-square bg-zinc-100 dark:bg-zinc-950 cursor-pointer"
+                  >
+                    <img src={p.mainImage} alt={p.nameAr} className="w-full h-full object-cover" />
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleWishlist(p.id);
+                      }}
+                      className="absolute top-2 left-2 p-1.5 rounded-full bg-white/90 dark:bg-black/70 text-rose-500 hover:bg-white dark:hover:bg-black shadow"
+                      title="إزالة من المفضلة"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="p-3 space-y-2">
+                    <h3
+                      onClick={() => setSelectedProductForModal(p)}
+                      className="text-xs font-bold text-zinc-900 dark:text-white line-clamp-1 cursor-pointer hover:text-pink-600 dark:hover:text-pink-400"
+                    >
+                      {p.nameAr}
+                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-pink-600 dark:text-pink-400">{formatPrice(p.sellingPrice)}</span>
+                      <button
+                        onClick={() => addToCart(p)}
+                        disabled={p.stock <= 0}
+                        className="px-2.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-extrabold flex items-center gap-1 disabled:opacity-40"
+                      >
+                        <ShoppingBag className="w-3 h-3" />
+                        <span>أضف</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="space-y-6">
+            {/* Phone / Account Connector */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <form
+                onSubmit={handleLookup}
+                className="md:col-span-2 p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-3 text-xs shadow-sm"
+              >
+                <div className="flex items-center gap-2 text-pink-600 dark:text-pink-400 font-bold">
+                  <Phone className="w-4 h-4" />
+                  <span>عرض نقاط الولاء وسجل الطلبات برقم الجوال</span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="tel"
+                    value={phoneLookup}
+                    onChange={(e) => setPhoneLookup(e.target.value)}
+                    placeholder="أدخل رقم الهاتف المستخدم في الطلبات (مثال: 777XXXXXX)"
+                    className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3.5 py-2.5 text-zinc-900 dark:text-white font-mono text-left focus:outline-none focus:border-pink-500"
+                  />
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold"
+                  >
+                    عرض حسابي
+                  </button>
+                </div>
+              </form>
+
+              <div className="p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between text-xs space-y-3 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-zinc-900 dark:text-white">حساب Google</span>
+                  {isAuthenticated && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">متصل</span>}
+                </div>
+                {isAuthenticated ? (
+                  <div className="text-zinc-500 dark:text-zinc-400">
+                    <p className="font-bold text-zinc-900 dark:text-zinc-200 truncate">{firebaseUser?.displayName}</p>
+                    <p className="font-mono text-[11px] truncate">{firebaseUser?.email}</p>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => signInWithGoogle().catch(() => {})}
+                    className="w-full py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold flex items-center justify-center gap-2 border border-zinc-200 dark:border-zinc-700"
+                  >
+                    <LogIn className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+                    <span>ربط بحساب Google</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Loyalty Card */}
+            {customerProfile && (
+              <div className="p-6 rounded-3xl bg-gradient-to-br from-pink-500/10 via-white to-zinc-50 dark:from-pink-500/15 dark:via-zinc-900 dark:to-zinc-900 border border-pink-500/30 grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+                <div className="sm:col-span-2 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-pink-600 dark:text-pink-400" />
+                    <h2 className="text-base font-black text-zinc-900 dark:text-white">{customerProfile.name}</h2>
+                  </div>
+                  <span
+                    className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      tierLabels[customerProfile.tier]?.badge || tierLabels.bronze.badge
+                    }`}
+                  >
+                    {tierLabels[customerProfile.tier]?.label || 'عضوية البداية'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">رصيد نقاط الولاء</span>
+                  <span className="text-2xl font-black text-pink-600 dark:text-pink-400 font-mono">
+                    {customerProfile.loyaltyPoints} نقطة
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">إجمالي المشتريات</span>
+                  <span className="text-lg font-black text-zinc-900 dark:text-white font-mono">
+                    {formatPrice(customerProfile.totalSpent)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Past Orders */}
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                <Package className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+                <span>سجل طلباتي ({customerOrders.length})</span>
+              </h3>
+
+              {customerOrders.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500">
+                  {activePhone
+                    ? 'لا توجد طلبات مسجلة لهذا الرقم على هذا الجهاز حتى الآن.'
+                    : 'أدخل رقم هاتفك أعلاه لاستعراض سجل طلباتك ونقاط الولاء.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {customerOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-black text-pink-600 dark:text-pink-400">{ord.orderNumber}</span>
+                          <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[10px]">
+                            {ord.status}
+                          </span>
+                        </div>
+                        <p className="text-zinc-500 dark:text-zinc-400">
+                          {ord.items.map((i) => `${i.nameAr} (${i.quantity})`).join(' · ')}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="font-black text-zinc-900 dark:text-white">{formatPrice(ord.total)}</span>
+                        <button
+                          onClick={() => handleReorder(ord)}
+                          className="px-3 py-1.5 rounded-xl bg-pink-500/15 hover:bg-pink-500/25 text-pink-600 dark:text-pink-300 border border-pink-500/30 font-bold flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>إعادة الطلب</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

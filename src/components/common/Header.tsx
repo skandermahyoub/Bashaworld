@@ -1,336 +1,581 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * ALBASHA WORLD - Sticky Minimal Header + Full Slide-Over Main Navigation Drawer
  */
 
 import React, { useState } from 'react';
 import {
-  ShoppingBag,
+  Menu,
+  X,
   Store,
   LayoutDashboard,
-  Search,
-  ChevronDown,
-  UserCheck,
   Flame,
   Zap,
   Sparkles,
   Gift,
   Heart,
-  Download,
-  Cloud,
+  LogIn,
+  LogOut,
+  Shield,
+  AlertTriangle,
+  Truck,
+  Boxes,
+  Copy,
+  Check,
+  PackageSearch,
+  GitCompareArrows,
+  ShoppingBag,
+  User,
+  Home,
+  Tag,
+  TrendingUp,
+  BarChart3,
+  BookOpen,
+  PhoneCall,
+  ChevronLeft,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { StoreId } from '../../types';
+import { ROLE_DEFINITIONS, UserRole } from '../../types/auth';
 
 export const Header: React.FC = () => {
   const {
     mainView,
     setMainView,
+    setAdminTab,
     cart,
     setIsCartDrawerOpen,
-    currentUser,
-    switchUser,
-    users,
-    setIsGlobalSearchOpen,
     selectedStore,
     setSelectedStore,
+    setSelectedCategory,
     stores,
-    isCloudConnected,
+    settings,
+    showToast,
+    wishlistIds,
+    compareIds,
   } = useApp();
 
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isStoreMenuOpen, setIsStoreMenuOpen] = useState(false);
+  const {
+    firebaseUser,
+    userProfile,
+    role,
+    isAuthenticated,
+    isLoading: isAuthLoading,
+    isActive,
+    isProfileMissing,
+    can,
+    signInWithGoogle,
+    signOut,
+    canUseUiPreview,
+    previewRole,
+    setPreviewRole,
+  } = useAuth();
+
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [copiedUid, setCopiedUid] = useState(false);
 
   const cartItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const getStoreIcon = (id: StoreId) => {
     switch (id) {
-      case 'shisha': return <Flame className="w-3.5 h-3.5 text-amber-500" />;
-      case 'vape': return <Zap className="w-3.5 h-3.5 text-cyan-400" />;
-      case 'perfume': return <Sparkles className="w-3.5 h-3.5 text-yellow-400" />;
-      case 'boutique': return <Gift className="w-3.5 h-3.5 text-rose-400" />;
-      case 'pets': return <Heart className="w-3.5 h-3.5 text-emerald-400" />;
+      case 'shisha':
+        return <Flame className="w-4 h-4 text-pink-500" />;
+      case 'vape':
+        return <Zap className="w-4 h-4 text-cyan-500" />;
+      case 'perfume':
+        return <Sparkles className="w-4 h-4 text-fuchsia-500" />;
+      case 'boutique':
+        return <Gift className="w-4 h-4 text-rose-500" />;
+      case 'pets':
+        return <Heart className="w-4 h-4 text-emerald-500" />;
     }
   };
 
+  const handleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      setIsDrawerOpen(false);
+    } catch (err) {
+      console.error('Sign in error:', err);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      setIsDrawerOpen(false);
+      setMainView('storefront');
+    } catch (err) {
+      console.error('Sign out error:', err);
+    }
+  };
+
+  const scrollToHomeSection = (sectionId: string) => {
+    setIsDrawerOpen(false);
+    setSelectedStore('all');
+    setSelectedCategory('all');
+    setMainView('storefront');
+    setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 120);
+  };
+
+  const roleMeta = role ? ROLE_DEFINITIONS[role] : null;
+
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        {/* Zone 1: Single text element Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+    <>
+      {/* Minimal Sticky Header: ONLY Logo + Name + Small Slogan + Main Menu Button */}
+      <header className="sticky top-0 z-40 w-full border-b border-zinc-200/90 dark:border-zinc-800/80 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xl transition-colors duration-300">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          {/* App Logo + Store Name + Small Slogan Underneath */}
           <button
             onClick={() => {
               setMainView('storefront');
               setSelectedStore('all');
+              setSelectedCategory('all');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 text-right focus:outline-none group"
+            className="flex items-center gap-3 text-right focus:outline-none group min-w-0"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-black font-black text-lg shadow-lg shadow-amber-500/10 group-hover:scale-105 transition">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500 via-pink-600 to-rose-700 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-pink-600/25 ring-2 ring-pink-400/30 group-hover:scale-105 transition shrink-0">
               ب
             </div>
-            <div className="flex flex-col">
-              <span className="text-base font-extrabold tracking-tight text-white group-hover:text-amber-400 transition">
-                عالم الباشا
+            <div className="flex flex-col min-w-0">
+              <span className="text-base sm:text-lg font-black tracking-tight text-zinc-900 dark:text-white group-hover:text-pink-600 dark:group-hover:text-pink-400 transition truncate">
+                {settings.storeNameAr || 'عالم الباشا'}
               </span>
-              <span className="text-[10px] font-semibold text-zinc-400 tracking-wider">
-                ALBASHA WORLD
+              <span className="text-[10px] sm:text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate max-w-[210px] sm:max-w-xs">
+                {settings.sloganAr || 'نخبوية الفخامة في عدن — خمس متاجر في منصة واحدة'}
               </span>
             </div>
           </button>
+
+          {/* Main Menu Drawer Button ONLY */}
+          <button
+            onClick={() => setIsDrawerOpen(true)}
+            aria-label="القائمة الرئيسية"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-zinc-100 hover:bg-pink-50 dark:bg-zinc-900 dark:hover:bg-pink-950/40 border border-zinc-200 dark:border-zinc-800 hover:border-pink-400/60 dark:hover:border-pink-500/50 text-zinc-800 dark:text-zinc-100 font-bold text-xs sm:text-sm transition-all shadow-sm active:scale-95 shrink-0"
+          >
+            <Menu className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+            <span>القائمة الرئيسية</span>
+          </button>
         </div>
+      </header>
 
-        {/* Zone 2: 4-6 clean text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-300">
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('all');
-            }}
-            className={`hover:text-amber-400 transition whitespace-nowrap ${
-              mainView === 'storefront' && selectedStore === 'all' ? 'text-amber-400 font-semibold' : ''
-            }`}
-          >
-            الرئيسية
-          </button>
+      {/* Slide-Over Main Navigation Drawer */}
+      <AnimatePresence>
+        {isDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex justify-start">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsDrawerOpen(false)}
+              className="fixed inset-0 bg-black/65 backdrop-blur-sm"
+            />
 
-          {/* Department switcher dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setIsStoreMenuOpen(!isStoreMenuOpen)}
-              className={`flex items-center gap-1.5 hover:text-amber-400 transition whitespace-nowrap ${
-                selectedStore !== 'all' ? 'text-amber-400 font-semibold' : ''
-              }`}
+            {/* Drawer Panel (RTL right-hand side) */}
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              className="relative z-10 w-[86vw] max-w-sm h-full bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col text-right overflow-hidden"
             >
-              <span>
-                {selectedStore === 'all'
-                  ? 'الأقسام الخمسة'
-                  : stores.find((s) => s.id === selectedStore)?.nameAr}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-            </button>
-
-            {isStoreMenuOpen && (
-              <div className="absolute top-full right-0 mt-2 w-56 rounded-xl bg-zinc-900 border border-zinc-800 shadow-xl p-1 z-50 text-right">
-                <button
-                  onClick={() => {
-                    setSelectedStore('all');
-                    setMainView('storefront');
-                    setIsStoreMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg transition ${
-                    selectedStore === 'all' ? 'bg-amber-500/15 text-amber-400' : 'text-zinc-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  <span>جميع الأقسام</span>
-                  <span className="text-[10px] text-zinc-500">5 متاجر</span>
-                </button>
-                <div className="my-1 border-t border-zinc-800/80" />
-                {stores.map((store) => (
-                  <button
-                    key={store.id}
-                    onClick={() => {
-                      setSelectedStore(store.id);
-                      setMainView('storefront');
-                      setIsStoreMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg transition ${
-                      selectedStore === store.id ? 'bg-amber-500/15 text-amber-400 font-semibold' : 'text-zinc-300 hover:bg-zinc-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      {getStoreIcon(store.id)}
-                      <span>{store.nameAr}</span>
-                    </div>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
-                      {store.badge}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('perfume');
-            }}
-            className="hover:text-amber-400 transition whitespace-nowrap"
-          >
-            العطور والعود
-          </button>
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('shisha');
-            }}
-            className="hover:text-amber-400 transition whitespace-nowrap"
-          >
-            الشيش الملكية
-          </button>
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('vape');
-            }}
-            className="hover:text-amber-400 transition whitespace-nowrap"
-          >
-            الفيب والنكهات
-          </button>
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('boutique');
-            }}
-            className="hover:text-amber-400 transition whitespace-nowrap"
-          >
-            البوتيك والهدايا
-          </button>
-          <button
-            onClick={() => {
-              setMainView('storefront');
-              setSelectedStore('pets');
-            }}
-            className="hover:text-amber-400 transition whitespace-nowrap"
-          >
-            عالم الحيوانات
-          </button>
-        </nav>
-
-        {/* Zone 3: 1-2 primary actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Quick Search trigger */}
-          <button
-            onClick={() => setIsGlobalSearchOpen(true)}
-            className="p-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition"
-            title="البحث الذكي السريع"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-
-          {/* Cloud Database Status Badge */}
-          <div
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium border ${
-              isCloudConnected
-                ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800/50'
-                : 'bg-amber-950/30 text-amber-400 border-amber-800/40'
-            }`}
-            title={isCloudConnected ? 'متصل سحابياً بـ Google Cloud Firestore' : 'جاري المزامنة السحابية'}
-          >
-            <span className={`w-2 h-2 rounded-full ${isCloudConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-            <span className="hidden sm:inline">{isCloudConnected ? 'سحابي متصل' : 'سحابي'}</span>
-          </div>
-
-          {/* PWA Install Button */}
-          <PWAInstallButton />
-
-          {/* Direct Code Download */}
-          <a
-            href="/albasha-source.tar.gz"
-            download="albasha-world-source.tar.gz"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 hover:bg-zinc-800 text-xs font-medium text-amber-400 transition"
-            title="تحميل الكود المصدري كاملاً (Source Code Archive)"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">تحميل الكود</span>
-          </a>
-
-          {/* Mode Switcher Buttons */}
-          <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-xs">
-            <button
-              onClick={() => setMainView('storefront')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-                mainView === 'storefront'
-                  ? 'bg-amber-500 text-black font-bold shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-              title="واجهة المتجر الإلكتروني للعملاء"
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">المتجر</span>
-            </button>
-            <button
-              onClick={() => setMainView('pos')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-                mainView === 'pos'
-                  ? 'bg-amber-500 text-black font-bold shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-              title="نقطة بيع الكاشير وقارئ الباركود"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>POS</span>
-            </button>
-            <button
-              onClick={() => setMainView('admin')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-                mainView === 'admin'
-                  ? 'bg-amber-500 text-black font-bold shadow-sm'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-              title="مركز التحكم والإدارة الشاملة"
-            >
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">الإدارة</span>
-            </button>
-          </div>
-
-          {/* User Role Switcher Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs text-zinc-300 transition"
-              title="تبديل المستخدم والدور (RBAC)"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-amber-400" />
-              <span className="max-w-[80px] truncate hidden md:inline">{currentUser.role}</span>
-              <ChevronDown className="w-3 h-3 text-zinc-500" />
-            </button>
-
-            {isUserMenuOpen && (
-              <div className="absolute top-full left-0 mt-2 w-64 rounded-xl bg-zinc-900 border border-zinc-800 shadow-2xl p-2 z-50 text-right">
-                <div className="px-2 py-1.5 mb-1 border-b border-zinc-800">
-                  <p className="text-xs font-bold text-white">{currentUser.name}</p>
-                  <p className="text-[11px] text-amber-400 font-medium">الصلاحية: {currentUser.role}</p>
+              {/* Drawer Header */}
+              <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-900/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center text-white font-black text-base shadow-md shadow-pink-600/20">
+                    ب
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-black text-zinc-900 dark:text-white">
+                      {settings.storeNameAr || 'عالم الباشا'}
+                    </h2>
+                    <p className="text-[10px] text-pink-600 dark:text-pink-400 font-semibold">
+                      القائمة الرئيسية والتصفح السريع
+                    </p>
+                  </div>
                 </div>
-                <div className="text-[11px] font-semibold text-zinc-500 px-2 py-1">تبديل الحساب التجريبي:</div>
-                {users.map((u) => (
+                <button
+                  onClick={() => setIsDrawerOpen(false)}
+                  className="p-2 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-pink-600 dark:hover:text-pink-400 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-6">
+                {/* Quick Customer Actions */}
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    key={u.id}
                     onClick={() => {
-                      switchUser(u.id);
-                      setIsUserMenuOpen(false);
+                      setMainView('storefront');
+                      setSelectedStore('all');
+                      setSelectedCategory('all');
+                      setIsDrawerOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between px-2 py-1.5 text-xs rounded-lg transition ${
-                      currentUser.id === u.id
-                        ? 'bg-amber-500/15 text-amber-400 font-semibold'
-                        : 'text-zinc-300 hover:bg-zinc-800'
+                    className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition ${
+                      mainView === 'storefront' && selectedStore === 'all'
+                        ? 'bg-pink-600 text-white border-pink-500 shadow-md shadow-pink-600/20'
+                        : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400'
                     }`}
                   >
-                    <span>{u.name}</span>
-                    <span className="text-[10px] text-zinc-500">{u.role}</span>
+                    <Home className="w-4 h-4" />
+                    <span>الرئيسية</span>
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
 
-          {/* Shopping Cart Drawer Trigger */}
-          <button
-            onClick={() => setIsCartDrawerOpen(true)}
-            className="relative p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700 transition"
-            title="سلة المشتريات الموحدة"
-          >
-            <ShoppingBag className="w-4 h-4 text-amber-400" />
-            {cartItemsCount > 0 && (
-              <span className="absolute -top-1.5 -left-1.5 bg-amber-500 text-black text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center shadow">
-                {cartItemsCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-    </header>
+                  <button
+                    onClick={() => {
+                      setMainView('track');
+                      setIsDrawerOpen(false);
+                    }}
+                    className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition ${
+                      mainView === 'track'
+                        ? 'bg-pink-600 text-white border-pink-500 shadow-md shadow-pink-600/20'
+                        : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400'
+                    }`}
+                  >
+                    <PackageSearch className="w-4 h-4" />
+                    <span>تتبع الطلب</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setMainView('wishlist');
+                      setIsDrawerOpen(false);
+                    }}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400 text-xs font-bold transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Heart className="w-4 h-4 text-pink-500" />
+                      <span>المفضلة</span>
+                    </span>
+                    {wishlistIds.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-pink-600 text-white text-[10px]">
+                        {wishlistIds.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setMainView('compare');
+                      setIsDrawerOpen(false);
+                    }}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400 text-xs font-bold transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <GitCompareArrows className="w-4 h-4 text-pink-500" />
+                      <span>المقارنة</span>
+                    </span>
+                    {compareIds.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-pink-600 text-white text-[10px]">
+                        {compareIds.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      setIsCartDrawerOpen(true);
+                    }}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400 text-xs font-bold transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShoppingBag className="w-4 h-4 text-pink-500" />
+                      <span>السلة</span>
+                    </span>
+                    {cartItemsCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-pink-600 text-white text-[10px]">
+                        {cartItemsCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setMainView('account');
+                      setIsDrawerOpen(false);
+                    }}
+                    className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400 text-xs font-bold transition"
+                  >
+                    <User className="w-4 h-4 text-pink-500" />
+                    <span>حسابي</span>
+                  </button>
+                </div>
+
+                {/* Five Stores Departments */}
+                <div>
+                  <p className="text-[11px] font-black text-zinc-500 dark:text-zinc-400 mb-2.5 px-1">
+                    أقسام عالم الباشا الخمسة
+                  </p>
+                  <div className="space-y-1.5">
+                    {stores
+                      .filter((s) => s.active)
+                      .sort((a, b) => a.order - b.order)
+                      .map((store) => (
+                        <button
+                          key={store.id}
+                          onClick={() => {
+                            setSelectedStore(store.id);
+                            setMainView('storefront');
+                            setIsDrawerOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-xs transition ${
+                            selectedStore === store.id && mainView === 'storefront'
+                              ? 'bg-pink-500/15 border-pink-500/50 text-pink-700 dark:text-pink-300 font-bold'
+                              : 'bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400/50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            {getStoreIcon(store.id)}
+                            <div className="text-right">
+                              <span className="block font-bold">{store.nameAr}</span>
+                              <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{store.badge}</span>
+                            </div>
+                          </div>
+                          <ChevronLeft className="w-4 h-4 text-zinc-400" />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Storefront Sections Shortcuts */}
+                <div>
+                  <p className="text-[11px] font-black text-zinc-500 dark:text-zinc-400 mb-2.5 px-1">
+                    أقسام الصفحة الرئيسية
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <button
+                      onClick={() => scrollToHomeSection('offers-section')}
+                      className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-pink-400 font-semibold transition"
+                    >
+                      <Tag className="w-3.5 h-3.5 text-pink-500" />
+                      <span>العروض المميزة</span>
+                    </button>
+                    <button
+                      onClick={() => scrollToHomeSection('popular-section')}
+                      className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-pink-400 font-semibold transition"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5 text-pink-500" />
+                      <span>الأكثر مبيعاً</span>
+                    </button>
+                    <button
+                      onClick={() => scrollToHomeSection('polls-section')}
+                      className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-pink-400 font-semibold transition"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 text-pink-500" />
+                      <span>استطلاعات الرأي</span>
+                    </button>
+                    <button
+                      onClick={() => scrollToHomeSection('magazine-section')}
+                      className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-pink-400 font-semibold transition"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-pink-500" />
+                      <span>مجلة الباشا</span>
+                    </button>
+                    <button
+                      onClick={() => scrollToHomeSection('contact-section')}
+                      className="col-span-2 flex items-center justify-center gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-pink-400 font-semibold transition"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5 text-pink-500" />
+                      <span>تواصل معنا وخدمة العملاء</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Staff / ERP Portal (POS & Admin) */}
+                {(can('pos.access') || can('admin.access') || can('inventory.view') || can('delivery.view')) && (
+                  <div className="p-3 rounded-2xl bg-pink-50/70 dark:bg-pink-950/20 border border-pink-200 dark:border-pink-900/50 space-y-2">
+                    <p className="text-[11px] font-black text-pink-700 dark:text-pink-300">بوابة الإدارة ونقاط البيع</p>
+                    <div className="flex flex-wrap gap-2">
+                      {can('pos.access') && (
+                        <button
+                          onClick={() => {
+                            setMainView('pos');
+                            setIsDrawerOpen(false);
+                          }}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-extrabold transition ${
+                            mainView === 'pos'
+                              ? 'bg-pink-600 text-white shadow-md'
+                              : 'bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 hover:border-pink-400'
+                          }`}
+                        >
+                          <Store className="w-3.5 h-3.5" />
+                          <span>نقطة البيع POS</span>
+                        </button>
+                      )}
+
+                      {(can('admin.access') || can('inventory.view') || can('delivery.view')) && (
+                        <button
+                          onClick={() => {
+                            if (!can('admin.access')) {
+                              if (can('inventory.view')) setAdminTab('inventory');
+                              else if (can('delivery.view')) setAdminTab('delivery');
+                            }
+                            setMainView('admin');
+                            setIsDrawerOpen(false);
+                          }}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-extrabold transition ${
+                            mainView === 'admin'
+                              ? 'bg-pink-600 text-white shadow-md'
+                              : 'bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 hover:border-pink-400'
+                          }`}
+                        >
+                          {can('admin.access') ? (
+                            <>
+                              <LayoutDashboard className="w-3.5 h-3.5" />
+                              <span>لوحة الإدارة</span>
+                            </>
+                          ) : can('inventory.view') ? (
+                            <>
+                              <Boxes className="w-3.5 h-3.5" />
+                              <span>المستودع</span>
+                            </>
+                          ) : (
+                            <>
+                              <Truck className="w-3.5 h-3.5" />
+                              <span>التوصيل</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Firebase Identity & Auth Section */}
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                  {isAuthenticated ? (
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Shield className="w-4 h-4 text-pink-500 shrink-0" />
+                          <span className="text-xs font-black text-zinc-900 dark:text-white truncate">
+                            {userProfile?.displayName || firebaseUser?.displayName || 'مستخدم مسجل'}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border shrink-0 ${
+                            roleMeta
+                              ? roleMeta.badgeColor
+                              : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-300 dark:border-zinc-700'
+                          }`}
+                        >
+                          {roleMeta ? roleMeta.labelAr.split(' ')[0] : 'عميل'}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">
+                        {firebaseUser?.email}
+                      </p>
+
+                      {firebaseUser?.uid && (
+                        <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                          <span className="text-[10px] text-zinc-500 font-mono truncate">UID: {firebaseUser.uid}</span>
+                          <button
+                            onClick={() => {
+                              navigator.clipboard.writeText(firebaseUser.uid);
+                              setCopiedUid(true);
+                              showToast({ type: 'info', title: 'تم نسخ معرف UID' });
+                              setTimeout(() => setCopiedUid(false), 2000);
+                            }}
+                            className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 shrink-0"
+                          >
+                            {copiedUid ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                          </button>
+                        </div>
+                      )}
+
+                      {isProfileMissing && (
+                        <div className="p-2 rounded-lg bg-pink-500/10 border border-pink-500/30 text-[10px] text-pink-700 dark:text-pink-300 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>لم يُربط هذا الحساب بدور موظف بعد في الإدارة.</span>
+                        </div>
+                      )}
+
+                      {!isActive && userProfile && (
+                        <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[10px] text-rose-600 dark:text-rose-300 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>هذا الحساب معطل حالياً. تواصل مع الإدارة.</span>
+                        </div>
+                      )}
+
+                      {canUseUiPreview && (
+                        <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                          <div className="flex items-center justify-between text-[11px] mb-1.5">
+                            <span className="font-bold text-zinc-700 dark:text-zinc-300">معاينة واجهة الدور:</span>
+                            {previewRole && (
+                              <button
+                                onClick={() => setPreviewRole(null)}
+                                className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline"
+                              >
+                                إلغاء المعاينة
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(['owner', 'admin', 'cashier', 'inventory_manager', 'delivery'] as UserRole[]).map((r) => (
+                              <button
+                                key={r}
+                                onClick={() => {
+                                  setPreviewRole(r);
+                                  setIsDrawerOpen(false);
+                                }}
+                                className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                                  role === r
+                                    ? 'bg-pink-600 text-white border-pink-500'
+                                    : 'bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+                                }`}
+                              >
+                                {ROLE_DEFINITIONS[r].labelAr.split(' ')[0]}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        onClick={handleSignOut}
+                        className="w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>تسجيل الخروج</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={handleSignIn}
+                      disabled={isAuthLoading}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs shadow-lg shadow-pink-600/20 flex items-center justify-center gap-2 transition"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>تسجيل الدخول عبر Google</span>
+                    </button>
+                  )}
+
+                  {/* PWA Install inside Drawer */}
+                  <div className="flex justify-center">
+                    <PWAInstallButton />
+                  </div>
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 };

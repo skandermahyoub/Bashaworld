@@ -21,7 +21,7 @@ export const PWAInstallButton: React.FC = () => {
     return (
       <button
         onClick={install}
-        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition whitespace-nowrap"
+        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-pink-500/15 text-pink-600 dark:text-pink-400 border border-pink-500/30 hover:bg-pink-500/25 transition whitespace-nowrap"
         title="تثبيت تطبيق عالم الباشا على جهازك"
       >
         <Download className="w-3.5 h-3.5" />
@@ -39,7 +39,7 @@ export const PWAInstallButton: React.FC = () => {
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 transition whitespace-nowrap"
           title="تثبيت التطبيق على iPhone"
         >
-          <Smartphone className="w-3.5 h-3.5 text-amber-400" />
+          <Smartphone className="w-3.5 h-3.5 text-pink-400" />
           <span>تثبيت التطبيق</span>
         </button>
 
@@ -47,7 +47,7 @@ export const PWAInstallButton: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
             <div className="w-full max-w-sm rounded-2xl bg-zinc-900 border border-zinc-700 p-6 text-right shadow-2xl text-zinc-100">
               <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400">
+                <div className="p-2 rounded-xl bg-pink-500/20 text-pink-400">
                   <Smartphone className="w-6 h-6" />
                 </div>
                 <div>
@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-xl bg-amber-500 hover:bg-amber-400 py-2.5 text-xs font-bold text-black transition"
+                className="mt-5 w-full rounded-xl bg-pink-600 hover:bg-pink-500 py-2.5 text-xs font-bold text-white transition"
               >
                 فهمت ذلك
               </button>

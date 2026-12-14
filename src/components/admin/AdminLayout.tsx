@@ -5,7 +5,7 @@
  * ALBASHA WORLD - Command Center & Unified Operations Platform
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -21,7 +21,8 @@ import {
   FileBarChart,
   ShieldAlert,
   Settings,
-  Bot,
+  BarChart3,
+  BookOpen,
   Plus,
   Search,
   Filter,
@@ -47,11 +48,38 @@ import {
   Copy,
   Archive,
   ArchiveRestore,
+  Wallet,
+  MapPin,
+  Navigation,
+  KeyRound,
+  ShieldCheck,
+  XCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { ProductFormModal } from './ProductFormModal';
+import { HeroSlidesTab } from './tabs/HeroSlidesTab';
+import { WalletsTab } from './tabs/WalletsTab';
+import { ShippingTab } from './tabs/ShippingTab';
+import { CustomizerSettingsTab } from './tabs/CustomizerSettingsTab';
+import { CustomersTab } from './tabs/CustomersTab';
+import { SuppliersTab } from './tabs/SuppliersTab';
+import { PurchasingTab } from './tabs/PurchasingTab';
+import { ReturnsTab } from './tabs/ReturnsTab';
+import { CouponsTab } from './tabs/CouponsTab';
+import { ExpensesTab } from './tabs/ExpensesTab';
+import { ReportsTab } from './tabs/ReportsTab';
+import { TeamTab } from './tabs/TeamTab';
+import { StockCountTab } from './tabs/StockCountTab';
+import { DeliveryTab } from './tabs/DeliveryTab';
+import { BranchesTab } from './tabs/BranchesTab';
+import { OffersTab } from './tabs/OffersTab';
+import { PollsTab } from './tabs/PollsTab';
+import { MagazineTab } from './tabs/MagazineTab';
 import { useApp, AdminTab } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { Permission, ROLE_DEFINITIONS } from '../../types/auth';
 import { StorageService } from '../../services/storage';
-import { AlbashaAIService, AISuggestion } from '../../services/ai';
 import {
   StoreId,
   Order,
@@ -82,10 +110,15 @@ export const AdminLayout: React.FC = () => {
     refreshData,
     refreshCounter,
     setSelectedProductForModal,
+    formatPrice,
   } = useApp();
 
+  const { can, role, realRole, isAuthenticated, userProfile } = useAuth();
+
   const [selectedAdminStore, setSelectedAdminStore] = useState<StoreId | 'all'>('all');
-  const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all'>('today');
+  const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all'>('all');
+  const [productsPage, setProductsPage] = useState<number>(1);
+  const [movementsLimit, setMovementsLimit] = useState<number>(25);
 
   // Load live data from StorageService
   const products = useMemo(() => StorageService.getProducts({ storeId: selectedAdminStore === 'all' ? undefined : selectedAdminStore }), [selectedAdminStore, refreshCounter]);
@@ -105,21 +138,48 @@ export const AdminLayout: React.FC = () => {
   const categories = useMemo(() => StorageService.getCategories(), [refreshCounter]);
   const movements = useMemo(() => StorageService.getInventoryMovements(), [refreshCounter]);
 
-  // Command Center Analytics Calculations
-  const totalPosSales = invoices.filter(i => i.status === 'completed').reduce((sum, i) => sum + i.total, 0);
-  const totalOnlineSales = orders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + o.total, 0);
+  // Date-filtered Command Center Analytics Calculations
+  const matchesDateFilter = (iso: string) => {
+    if (dateFilter === 'all') return true;
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (dateFilter === 'today') return iso.startsWith(todayStr);
+    const ts = new Date(iso).getTime();
+    if (Number.isNaN(ts)) return false;
+    const diffDays = (Date.now() - ts) / 86400000;
+    if (dateFilter === 'week') return diffDays <= 7;
+    if (dateFilter === 'month') return diffDays <= 30;
+    return true;
+  };
+
+  const filteredDashboardInvoices = useMemo(
+    () => invoices.filter((i) => i.status === 'completed' && matchesDateFilter(i.createdAt)),
+    [invoices, dateFilter]
+  );
+  const filteredDashboardOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.status !== 'cancelled' &&
+          matchesDateFilter(o.createdAt) &&
+          (selectedAdminStore === 'all' || o.items.some((it) => it.storeId === selectedAdminStore))
+      ),
+    [orders, dateFilter, selectedAdminStore]
+  );
+
+  const totalPosSales = filteredDashboardInvoices.reduce((sum, i) => sum + i.total, 0);
+  const totalOnlineSales = filteredDashboardOrders.reduce((sum, o) => sum + o.total, 0);
   const grandSales = totalPosSales + totalOnlineSales;
   const lowStockProducts = products.filter(p => p.stock <= p.minStockThreshold);
-
-  // AI Suggestions state
-  const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
-  const [isAiLoading, setIsAiLoading] = useState(false);
 
   // Product Filter & Search states
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [productStatusFilter, setProductStatusFilter] = useState<'all' | 'active' | 'draft' | 'archived'>('all');
   const [productStockFilter, setProductStockFilter] = useState<'all' | 'low' | 'out'>('all');
+
+  useEffect(() => {
+    setProductsPage(1);
+  }, [productSearchQuery, productStatusFilter, productStockFilter, selectedAdminStore]);
 
   // Product Modal state
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
@@ -143,19 +203,62 @@ export const AdminLayout: React.FC = () => {
     { id: 'orders', label: 'الطلبات والمبيعات', icon: ShoppingCart, badge: orders.filter(o => o.status === 'pending').length },
     { id: 'products', label: 'المنتجات والأسعار', icon: Package },
     { id: 'inventory', label: 'المخزون والحركات', icon: Boxes, badge: lowStockProducts.length },
+    { id: 'branches', label: 'الفروع والتحويلات', icon: Building2 },
     { id: 'stock_count', label: 'الجرد والتسوية', icon: ClipboardCheck },
     { id: 'customers', label: 'العملاء CRM', icon: Users },
     { id: 'suppliers', label: 'الموردين', icon: Building2 },
     { id: 'purchasing', label: 'أوامر التوريد PO', icon: Receipt },
     { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
     { id: 'delivery', label: 'شحنات التوصيل', icon: Truck },
-    { id: 'coupons', label: 'الكوبونات والعروض', icon: Tag },
+    { id: 'shipping', label: 'مناطق ورسوم التوصيل (عدن)', icon: MapPin },
+    { id: 'wallets', label: 'المحافظ الرقمية وحسابات الدفع', icon: Wallet },
+    { id: 'hero_slides', label: 'السلايدر والبنرات', icon: ImageIcon },
+    { id: 'offers', label: 'العروض الإعلانية', icon: Sparkles },
+    { id: 'coupons', label: 'كوبونات الخصم', icon: Tag },
+    { id: 'polls', label: 'استطلاعات الرأي', icon: BarChart3 },
+    { id: 'magazine', label: 'مجلة عالم الباشا', icon: BookOpen },
     { id: 'expenses', label: 'المصروفات', icon: DollarSign },
     { id: 'reports', label: 'التقارير المالية', icon: FileBarChart },
     { id: 'team', label: 'الصلاحيات والتدقيق', icon: ShieldAlert },
-    { id: 'settings', label: 'الإعدادات العامة', icon: Settings },
-    { id: 'ai', label: 'مستشار الباشا AI', icon: Bot, isSpecial: true },
+    { id: 'settings', label: 'الهوية وتخصيص المتجر', icon: Settings },
   ];
+
+  // Map each tab to its required granular permission
+  const tabPermissions: Record<string, Permission> = useMemo(() => ({
+    command_center: 'reports.financial',
+    orders: 'orders.view',
+    products: 'products.view',
+    inventory: 'inventory.view',
+    branches: 'inventory.view',
+    stock_count: 'inventory.stock_count',
+    customers: 'customers.view',
+    suppliers: 'admin.access',
+    purchasing: 'admin.access',
+    returns: 'orders.manage',
+    delivery: 'delivery.view',
+    shipping: 'settings.manage',
+    wallets: 'reports.financial',
+    hero_slides: 'settings.manage',
+    coupons: 'coupons.manage',
+    offers: 'coupons.manage',
+    polls: 'coupons.manage',
+    magazine: 'settings.manage',
+    expenses: 'reports.financial',
+    reports: 'reports.financial',
+    team: 'team.view',
+    settings: 'settings.manage',
+  }), []);
+
+  const visibleTabs = useMemo(() => {
+    return tabs.filter((t) => can(tabPermissions[t.id] || 'admin.access'));
+  }, [tabs, tabPermissions, can]);
+
+  // Keep active adminTab strictly within role's visibleTabs (also handles Owner UI preview switch)
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.id === adminTab)) {
+      setAdminTab(visibleTabs[0].id as AdminTab);
+    }
+  }, [visibleTabs, adminTab, setAdminTab]);
 
   // Helper handlers
   const handleCreatePO = (e: React.FormEvent) => {
@@ -195,13 +298,17 @@ export const AdminLayout: React.FC = () => {
 
   const handleManualStockAdjust = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!can('inventory.adjust')) {
+      showToast({ type: 'error', title: 'غير مصرح لك بتعديل المخزون' });
+      return;
+    }
     if (!adjustProductId) return;
     StorageService.adjustProductStock(
       adjustProductId,
       adjustQty,
       'adjustment',
       adjustReason,
-      currentUser.name
+      userProfile?.displayName || currentUser.name
     );
     setAdjustProductId('');
     refreshData();
@@ -209,19 +316,25 @@ export const AdminLayout: React.FC = () => {
   };
 
   const handleStartStockCount = () => {
+    if (!can('inventory.stock_count')) return;
     const sId = selectedAdminStore === 'all' ? 'shisha' : selectedAdminStore;
-    const session = StorageService.startStockCount(sId, currentUser.name);
+    const session = StorageService.startStockCount(sId, userProfile?.displayName || currentUser.name);
     refreshData();
     showToast({ type: 'success', title: `تم فتح جلسة جرد برقم: ${session.sessionNumber}` });
   };
 
   const handleReconcileStockCount = (sessionId: string) => {
-    StorageService.reconcileStockCount(sessionId, currentUser.name);
+    if (!can('inventory.stock_count')) return;
+    StorageService.reconcileStockCount(sessionId, userProfile?.displayName || currentUser.name);
     refreshData();
     showToast({ type: 'success', title: 'تم اعتماد الجرد وتسوية الفروقات المخزنية' });
   };
 
   const handleResetDemoData = () => {
+    if (realRole !== 'owner') {
+      showToast({ type: 'error', title: 'فقط مالك النظام يمكنه استعادة البيانات الافتراضية' });
+      return;
+    }
     if (window.confirm('هل أنت متأكد من رغبتك في إعادة تعيين كافة البيانات إلى الحالة الافتراضية؟')) {
       StorageService.resetToDefaults();
       refreshData();
@@ -229,9 +342,26 @@ export const AdminLayout: React.FC = () => {
     }
   };
 
+  // Top-level RBAC Access Guard
+  if (!can('admin.access') && !can('inventory.view') && !can('delivery.view')) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-zinc-950 text-white min-h-[60vh]">
+        <div className="w-16 h-16 rounded-3xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mb-4 shadow-xl">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-black mb-2">غير مصرح لك بالوصول إلى لوحة الإدارة</h2>
+        <p className="text-sm text-zinc-400 max-w-md mb-6 leading-relaxed">
+          {isAuthenticated
+            ? `دورك الحالي (${role || 'غير محدد'}) لا يملك صلاحيات الوصول الإدارية. يرجى مراجعة إدارة النظام لتعيين دور مناسب.`
+            : 'يجب تسجيل الدخول بحساب مصرح له (مالك، مدير، مسؤول مستودع، مندوب) للوصول إلى لوحة التحكم.'}
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-zinc-950 text-zinc-100 flex text-right font-sans">
-      {/* Sidebar Navigation */}
+    <div className="min-h-[calc(100vh-8.5rem)] md:min-h-[calc(100vh-4rem)] bg-zinc-950 text-zinc-100 flex text-right font-sans pb-20 md:pb-0">
+      {/* Sidebar Navigation (Desktop) */}
       <aside className="w-64 border-l border-zinc-800 bg-zinc-900/90 flex flex-col justify-between shrink-0 hidden md:flex">
         <div className="p-3 space-y-1 overflow-y-auto">
           {/* Active Store Filter */}
@@ -240,7 +370,7 @@ export const AdminLayout: React.FC = () => {
             <select
               value={selectedAdminStore}
               onChange={(e) => setSelectedAdminStore(e.target.value as StoreId | 'all')}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
             >
               <option value="all">جميع المتاجر الخمسة (موحد)</option>
               {stores.map((s) => (
@@ -250,7 +380,7 @@ export const AdminLayout: React.FC = () => {
           </div>
 
           <div className="space-y-0.5">
-            {tabs.map((tab) => {
+            {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = adminTab === tab.id;
 
@@ -260,11 +390,7 @@ export const AdminLayout: React.FC = () => {
                   onClick={() => setAdminTab(tab.id as AdminTab)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
                     isActive
-                      ? tab.isSpecial
-                        ? 'bg-purple-600/20 text-purple-300 border border-purple-500/40'
-                        : 'bg-amber-500 text-black font-extrabold shadow'
-                      : tab.isSpecial
-                      ? 'text-purple-400 hover:bg-purple-500/10'
+                      ? 'bg-gradient-to-l from-pink-600 to-rose-600 text-white font-extrabold shadow-md shadow-pink-600/20'
                       : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
                   }`}
                 >
@@ -274,7 +400,7 @@ export const AdminLayout: React.FC = () => {
                   </div>
                   {tab.badge !== undefined && tab.badge > 0 && (
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                      isActive ? 'bg-black text-white' : 'bg-amber-500/20 text-amber-400'
+                      isActive ? 'bg-black/40 text-white' : 'bg-pink-500/20 text-pink-400'
                     }`}>
                       {tab.badge}
                     </span>
@@ -289,38 +415,99 @@ export const AdminLayout: React.FC = () => {
         <div className="p-3 border-t border-zinc-800 bg-zinc-950/60">
           <div className="flex items-center justify-between text-xs">
             <div>
-              <p className="font-bold text-white">{currentUser.name}</p>
-              <p className="text-[10px] text-amber-400">{currentUser.role}</p>
+              <p className="font-bold text-white">{userProfile?.displayName || currentUser.name}</p>
+              <p className="text-[10px] text-pink-400">{role ? ROLE_DEFINITIONS[role]?.labelAr : 'غير مصرح'}</p>
             </div>
-            <button
-              onClick={handleResetDemoData}
-              className="text-[10px] text-zinc-500 hover:text-rose-400"
-              title="إعادة ضبط البيانات للتجربة"
-            >
-              استعادة Demo
-            </button>
+            {realRole === 'owner' && (
+              <button
+                onClick={handleResetDemoData}
+                className="text-[10px] text-zinc-500 hover:text-rose-400"
+                title="إعادة ضبط البيانات للتجربة"
+              >
+                استعادة Demo
+              </button>
+            )}
           </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col overflow-y-auto bg-zinc-950">
-        {/* Mobile Horizontal Sub-Tab Bar */}
-        <div className="md:hidden flex items-center gap-1 overflow-x-auto p-2 bg-zinc-900 border-b border-zinc-800 scrollbar-none">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setAdminTab(t.id as AdminTab)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition ${
-                adminTab === t.id ? 'bg-amber-500 text-black font-extrabold' : 'bg-zinc-800 text-zinc-400'
-              }`}
+        {/* Top Control Bar with Quick Section Dropdown */}
+        <div className="p-3 bg-zinc-900/95 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0 backdrop-blur">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[260px]">
+            <span className="text-xs font-bold text-zinc-400 shrink-0 flex items-center gap-1.5">
+              <Sliders className="w-4 h-4 text-pink-400" />
+              <span className="hidden sm:inline">الانتقال السريع للقسم:</span>
+            </span>
+            <select
+              value={adminTab}
+              onChange={(e) => setAdminTab(e.target.value as AdminTab)}
+              className="flex-1 max-w-md bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-pink-400 font-bold focus:outline-none focus:border-pink-500 shadow-inner cursor-pointer"
             >
-              {t.label}
-            </button>
-          ))}
+              {visibleTabs.map((t) => (
+                <option key={t.id} value={t.id} className="bg-zinc-900 text-white font-bold">
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Active Store Target Selector */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-400 font-bold hidden sm:inline">القسم المستهدف:</span>
+            <select
+              value={selectedAdminStore}
+              onChange={(e) => setSelectedAdminStore(e.target.value as StoreId | 'all')}
+              className="bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500 font-bold"
+            >
+              <option value="all">كافة المتاجر الخمسة (موحد)</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>{s.nameAr}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Mobile Horizontal Quick-Tag Bar */}
+        <div className="md:hidden flex items-center gap-1.5 overflow-x-auto p-2 bg-zinc-900/90 border-b border-zinc-800 scrollbar-none shrink-0">
+          {visibleTabs.map((t) => {
+            const Icon = t.icon;
+            const isActive = adminTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setAdminTab(t.id as AdminTab)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition flex items-center gap-1.5 ${
+                  isActive
+                    ? 'bg-pink-600 text-white font-extrabold shadow'
+                    : 'bg-zinc-800/80 text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{t.label}</span>
+                {t.badge !== undefined && t.badge > 0 && (
+                  <span className={`px-1 rounded-full text-[10px] ${isActive ? 'bg-black text-white' : 'bg-pink-500/20 text-pink-400'}`}>
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div className="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6 flex-1">
+          {!can(tabPermissions[adminTab] || 'admin.access') && (
+            <div className="p-10 rounded-3xl bg-zinc-900 border border-rose-500/30 text-center space-y-3">
+              <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+              <h2 className="text-lg font-black text-white">غير مصرح لك بعرض هذا القسم</h2>
+              <p className="text-xs text-zinc-400">
+                دورك الحالي ({role ? ROLE_DEFINITIONS[role]?.labelAr : 'غير محدد'}) لا يملك صلاحية الوصول إلى هذه الشاشة.
+              </p>
+            </div>
+          )}
+          {can(tabPermissions[adminTab] || 'admin.access') && (
+          <>
           {/* 1. COMMAND CENTER DASHBOARD */}
           {adminTab === 'command_center' && (
             <div className="space-y-6">
@@ -340,7 +527,7 @@ export const AdminLayout: React.FC = () => {
                         key={d}
                         onClick={() => setDateFilter(d)}
                         className={`px-3 py-1 rounded-lg font-bold transition ${
-                          dateFilter === d ? 'bg-amber-500 text-black' : 'text-zinc-400 hover:text-white'
+                          dateFilter === d ? 'bg-pink-600 text-white shadow' : 'text-zinc-400 hover:text-white'
                         }`}
                       >
                         {d === 'today' && 'اليوم'}
@@ -350,41 +537,8 @@ export const AdminLayout: React.FC = () => {
                       </button>
                     ))}
                   </div>
-
-                  <button
-                    onClick={() => {
-                      setIsAiLoading(true);
-                      AlbashaAIService.generateSalesSummary().then((res) => {
-                        setAiSuggestion(res);
-                        setIsAiLoading(false);
-                      });
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600/20 text-purple-300 border border-purple-500/40 text-xs font-bold hover:bg-purple-600/30 transition"
-                  >
-                    <Bot className="w-4 h-4" />
-                    <span>تحليل AI الذكي</span>
-                  </button>
                 </div>
               </div>
-
-              {/* AI Quick Insight Box if loaded */}
-              {aiSuggestion && (
-                <div className="p-4 rounded-2xl bg-purple-950/40 border border-purple-500/40 space-y-2 animate-fadeIn">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-purple-400" />
-                      <span>{aiSuggestion.title}</span>
-                    </h3>
-                    <button onClick={() => setAiSuggestion(null)} className="text-zinc-400 hover:text-white text-xs">إخفاء</button>
-                  </div>
-                  <p className="text-xs text-zinc-200">{aiSuggestion.summary}</p>
-                  <ul className="text-[11px] text-zinc-400 space-y-1 pt-1 list-disc list-inside">
-                    {aiSuggestion.details.map((d, i) => (
-                      <li key={i}>{d}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
 
               {/* KPI Cards Grid */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -392,15 +546,15 @@ export const AdminLayout: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-zinc-400">
                     <span className="text-xs font-semibold">إجمالي المبيعات الموحدة</span>
-                    <DollarSign className="w-4 h-4 text-amber-400" />
+                    <DollarSign className="w-4 h-4 text-pink-400" />
                   </div>
                   <div className="mt-3">
-                    <span className="text-2xl font-black text-white tabular-nums">
-                      {grandSales.toLocaleString('ar-SA')} <span className="text-xs font-bold text-amber-400">ر.س</span>
+                    <span className="text-xl sm:text-2xl font-black text-white tabular-nums">
+                      {formatPrice(grandSales)}
                     </span>
                     <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1 font-semibold">
                       <TrendingUp className="w-3 h-3" />
-                      <span>POS ({totalPosSales}) + أونلاين ({totalOnlineSales})</span>
+                      <span>POS ({formatPrice(totalPosSales)}) + أونلاين ({formatPrice(totalOnlineSales)})</span>
                     </p>
                   </div>
                 </div>
@@ -413,10 +567,10 @@ export const AdminLayout: React.FC = () => {
                   </div>
                   <div className="mt-3">
                     <span className="text-2xl font-black text-white tabular-nums">
-                      {orders.length + invoices.length}
+                      {filteredDashboardOrders.length + filteredDashboardInvoices.length}
                     </span>
                     <p className="text-[10px] text-zinc-400 mt-1">
-                      {orders.length} طلبات متجر · {invoices.length} فواتير كاشير
+                      {filteredDashboardOrders.length} طلبات متجر · {filteredDashboardInvoices.length} فواتير كاشير
                     </p>
                   </div>
                 </div>
@@ -454,13 +608,18 @@ export const AdminLayout: React.FC = () => {
                 </div>
               </div>
 
-              {/* 5 Stores Performance Distribution */}
+              {/* 5 Stores Performance Distribution (POS + Online Combined) */}
               <div className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4">
-                <h3 className="text-sm font-bold text-white">توزيع الأداء ومبيعات الأقسام الخمسة</h3>
+                <h3 className="text-sm font-bold text-white">توزيع الأداء ومبيعات الأقسام الخمسة (كاشير + أونلاين)</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
                   {stores.map((s) => {
-                    const storeInvoices = invoices.filter(i => i.storeId === s.id);
-                    const storeSales = storeInvoices.reduce((sum, i) => sum + i.total, 0);
+                    const storeInvoices = filteredDashboardInvoices.filter((i) => i.storeId === s.id);
+                    const posSum = storeInvoices.reduce((sum, i) => sum + i.total, 0);
+                    const onlineSum = filteredDashboardOrders.reduce((sum, o) => {
+                      const itemsForStore = o.items.filter((it) => it.storeId === s.id);
+                      return sum + itemsForStore.reduce((iSum, it) => iSum + it.totalPrice, 0);
+                    }, 0);
+                    const storeSales = posSum + onlineSum;
 
                     return (
                       <div
@@ -474,11 +633,11 @@ export const AdminLayout: React.FC = () => {
                             style={{ backgroundColor: s.accentColor }}
                           />
                         </div>
-                        <p className="text-lg font-black text-amber-400 tabular-nums">
-                          {storeSales.toLocaleString('ar-SA')} ر.س
+                        <p className="text-base font-black text-pink-400 tabular-nums">
+                          {formatPrice(storeSales)}
                         </p>
                         <p className="text-[10px] text-zinc-500">
-                          {storeInvoices.length} عمليات بيع مباشرة
+                          POS: {storeInvoices.length} · أونلاين: {formatPrice(onlineSum)}
                         </p>
                       </div>
                     );
@@ -494,7 +653,7 @@ export const AdminLayout: React.FC = () => {
                     <h3 className="text-sm font-bold text-white">أحدث طلبات المتجر الإلكتروني</h3>
                     <button
                       onClick={() => setAdminTab('orders')}
-                      className="text-xs text-amber-400 hover:underline"
+                      className="text-xs text-pink-400 hover:underline"
                     >
                       عرض الكل ({orders.length})
                     </button>
@@ -514,7 +673,7 @@ export const AdminLayout: React.FC = () => {
                           <p className="text-[11px] text-zinc-500 mt-0.5">{o.customerCity} - {o.items.length} أصناف</p>
                         </div>
                         <div className="text-left">
-                          <span className="font-black text-amber-400">{o.total} ر.س</span>
+                          <span className="font-black text-pink-400">{formatPrice(o.total)}</span>
                           <span className="block text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 mt-1">
                             {o.status}
                           </span>
@@ -542,7 +701,7 @@ export const AdminLayout: React.FC = () => {
                           <span className="text-[10px] text-zinc-500 font-mono">{log.time}</span>
                         </div>
                         <p className="text-[11px] text-zinc-400">
-                          بواسطة: <strong className="text-amber-400">{log.userName}</strong> ({log.userRole})
+                          بواسطة: <strong className="text-pink-400">{log.userName}</strong> ({log.userRole})
                         </p>
                       </div>
                     ))}
@@ -580,7 +739,7 @@ export const AdminLayout: React.FC = () => {
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
                         <div>
                           <div className="flex items-center gap-3">
-                            <span className="text-base font-mono font-black text-amber-400">{order.orderNumber}</span>
+                            <span className="text-base font-mono font-black text-pink-400">{order.orderNumber}</span>
                             <span className="text-xs font-bold text-white">{order.customerName}</span>
                             <span className="text-xs text-zinc-400 font-mono">({order.customerPhone})</span>
                           </div>
@@ -590,16 +749,18 @@ export const AdminLayout: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-white tabular-nums">{order.total} ر.س</span>
+                          <span className="text-sm font-black text-white tabular-nums">{formatPrice(order.total)}</span>
                           {/* Status Stepper Dropdown */}
                           <select
                             value={order.status}
+                            disabled={!can('orders.manage') && !can('orders.delivery_status')}
                             onChange={(e) => {
-                              StorageService.updateOrderStatus(order.id, e.target.value as OrderStatus, currentUser.name);
+                              if (!can('orders.manage') && !can('orders.delivery_status')) return;
+                              StorageService.updateOrderStatus(order.id, e.target.value as OrderStatus, userProfile?.displayName || currentUser.name);
                               refreshData();
                               showToast({ type: 'success', title: `تم تحديث حالة الطلب إلى: ${e.target.value}` });
                             }}
-                            className="bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-200 focus:outline-none font-bold"
+                            className="bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-200 focus:outline-none font-bold disabled:opacity-50"
                           >
                             <option value="pending">قيد التأكيد (Pending)</option>
                             <option value="confirmed">مؤكد (Confirmed)</option>
@@ -612,6 +773,89 @@ export const AdminLayout: React.FC = () => {
                         </div>
                       </div>
 
+                      {/* Payment Proof Verification + GPS + Delivery OTP Bar */}
+                      {(order.transferReference || order.transferReceiptUrl || order.customerLocation?.mapsUrl || order.deliveryOtp) && (
+                        <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div className="flex flex-wrap items-center gap-3">
+                            {order.walletName && (
+                              <span className="text-zinc-300">
+                                المحفظة: <strong className="text-pink-400">{order.walletName}</strong>
+                              </span>
+                            )}
+                            {order.transferReference && (
+                              <span className="text-zinc-300 font-mono">
+                                المرجع: <strong className="text-cyan-400">{order.transferReference}</strong>
+                              </span>
+                            )}
+                            {order.transferReceiptUrl && (
+                              <a
+                                href={order.transferReceiptUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-300 font-bold"
+                              >
+                                عرض صورة الإيصال
+                              </a>
+                            )}
+                            {order.customerLocation?.mapsUrl && (
+                              <a
+                                href={order.customerLocation.mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold flex items-center gap-1"
+                              >
+                                <Navigation className="w-3 h-3" />
+                                <span>موقع GPS</span>
+                              </a>
+                            )}
+                            {order.deliveryOtp && (
+                              <span className="px-2 py-0.5 rounded bg-zinc-800 text-emerald-300 font-mono font-bold flex items-center gap-1">
+                                <KeyRound className="w-3 h-3" />
+                                OTP: {order.deliveryOtp}
+                              </span>
+                            )}
+                          </div>
+
+                          {order.paymentVerificationStatus === 'pending_review' && can('orders.manage') && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => {
+                                  StorageService.verifyOrderPayment(order.id, 'verified', userProfile?.displayName || currentUser.name);
+                                  refreshData();
+                                  showToast({ type: 'success', title: `تم اعتماد الدفع للطلب ${order.orderNumber}` });
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>اعتماد الحوالة</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  StorageService.verifyOrderPayment(order.id, 'rejected', userProfile?.displayName || currentUser.name);
+                                  refreshData();
+                                  showToast({ type: 'warning', title: `تم رفض إثبات الدفع للطلب ${order.orderNumber}` });
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-bold flex items-center gap-1"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>رفض</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {order.paymentVerificationStatus === 'verified' && (
+                            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
+                              تم اعتماد الدفع ✓
+                            </span>
+                          )}
+                          {order.paymentVerificationStatus === 'rejected' && (
+                            <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 font-bold">
+                              الحوالة مرفوضة ✗
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       {/* Items */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         {order.items.map((item, idx) => (
@@ -620,7 +864,7 @@ export const AdminLayout: React.FC = () => {
                               {item.image && <img src={item.image} alt={item.nameAr} className="w-8 h-8 rounded object-cover" />}
                               <span>{item.nameAr}</span>
                             </div>
-                            <span className="font-mono text-zinc-400">{item.quantity} × {item.unitPrice} ر.س</span>
+                            <span className="font-mono text-zinc-400">{item.quantity} × {formatPrice(item.unitPrice)}</span>
                           </div>
                         ))}
                       </div>
@@ -655,18 +899,20 @@ export const AdminLayout: React.FC = () => {
                     إدارة شاملة لكتالوج الأقسام الخمسة · رفع صور حقيقية · إدارة الخيارات (Variants) والمخزون والباركود
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingProduct(null);
-                      setIsNewProductModalOpen(true);
-                    }}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-lg shadow-amber-500/10 transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>إضافة منتج تجاري جديد</span>
-                  </button>
-                </div>
+                {can('products.create') && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setEditingProduct(null);
+                        setIsNewProductModalOpen(true);
+                      }}
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs shadow-lg shadow-pink-500/10 transition"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>إضافة منتج تجاري جديد</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Filters & Search Toolbar */}
@@ -680,7 +926,7 @@ export const AdminLayout: React.FC = () => {
                       value={productSearchQuery}
                       onChange={(e) => setProductSearchQuery(e.target.value)}
                       placeholder="بحث بالاسم، الباركود، الكود (SKU)، أو الماركة..."
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pr-10 pl-4 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400 transition"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pr-10 pl-4 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-pink-400 transition"
                     />
                     {productSearchQuery && (
                       <button
@@ -761,7 +1007,7 @@ export const AdminLayout: React.FC = () => {
                       منتج
                     </span>
                     <span>·</span>
-                    <span className="text-amber-400 font-semibold">
+                    <span className="text-pink-400 font-semibold">
                       الأصناف منخفضة المخزون: {products.filter(p => p.stock <= p.minStockThreshold).length}
                     </span>
                   </div>
@@ -774,7 +1020,7 @@ export const AdminLayout: React.FC = () => {
                         setProductStockFilter('all');
                         setSelectedAdminStore('all');
                       }}
-                      className="text-amber-400 hover:underline"
+                      className="text-pink-400 hover:underline"
                     >
                       إعادة ضبط الفلاتر
                     </button>
@@ -800,8 +1046,8 @@ export const AdminLayout: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800/60">
-                      {products
-                        .filter((p) => {
+                      {(() => {
+                        const filteredProds = products.filter((p) => {
                           if (selectedAdminStore !== 'all' && p.storeId !== selectedAdminStore) return false;
                           if (productStatusFilter !== 'all' && p.status !== productStatusFilter) return false;
                           if (productStockFilter === 'low' && p.stock > p.minStockThreshold) return false;
@@ -817,8 +1063,10 @@ export const AdminLayout: React.FC = () => {
                             if (!matchBasic && !matchVariant) return false;
                           }
                           return true;
-                        })
-                        .map((p) => (
+                        });
+                        const pageSize = 20;
+                        const paginatedProds = filteredProds.slice((productsPage - 1) * pageSize, productsPage * pageSize);
+                        return paginatedProds.map((p) => (
                           <tr key={p.id} className="hover:bg-zinc-800/40 transition">
                             <td className="p-3.5">
                               <div className="flex items-center gap-3">
@@ -850,17 +1098,17 @@ export const AdminLayout: React.FC = () => {
                               <div className="text-[10px] text-zinc-500">{p.barcode}</div>
                             </td>
 
-                            <td className="p-3.5 font-black text-amber-400 font-mono text-sm whitespace-nowrap">
-                              {p.sellingPrice} ر.س
+                            <td className="p-3.5 font-black text-pink-400 font-mono text-sm whitespace-nowrap">
+                              {formatPrice(p.sellingPrice)}
                               {p.comparePrice && p.comparePrice > p.sellingPrice && (
                                 <span className="block text-[10px] text-zinc-500 line-through">
-                                  {p.comparePrice} ر.س
+                                  {formatPrice(p.comparePrice)}
                                 </span>
                               )}
                             </td>
 
                             <td className="p-3.5 font-mono text-zinc-400 whitespace-nowrap">
-                              {p.costPrice} ر.س
+                              {formatPrice(p.costPrice)}
                             </td>
 
                             <td className="p-3.5 font-mono font-bold whitespace-nowrap">
@@ -869,7 +1117,7 @@ export const AdminLayout: React.FC = () => {
                                   p.stock <= 0
                                     ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
                                     : p.stock <= p.minStockThreshold
-                                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                    ? 'bg-pink-500/20 text-pink-400 border border-pink-500/30'
                                     : 'text-emerald-400'
                                 }`}
                               >
@@ -893,7 +1141,7 @@ export const AdminLayout: React.FC = () => {
                                   p.status === 'active'
                                     ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                                     : p.status === 'draft'
-                                    ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                    ? 'bg-pink-500/15 text-pink-400 border border-pink-500/30'
                                     : 'bg-zinc-800 text-zinc-400'
                                 }`}
                               >
@@ -903,64 +1151,131 @@ export const AdminLayout: React.FC = () => {
 
                             <td className="p-3.5 text-left whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
-                                {/* Edit */}
-                                <button
-                                  onClick={() => {
-                                    setEditingProduct(p);
-                                    setIsNewProductModalOpen(true);
-                                  }}
-                                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-400 hover:text-white transition"
-                                  title="تعديل تفاصيل المنتج"
-                                >
-                                  <Edit className="w-3.5 h-3.5" />
-                                </button>
+                                {/* Edit (Full catalog edit) */}
+                                {can('products.edit') && (
+                                  <button
+                                    onClick={() => {
+                                      setEditingProduct(p);
+                                      setIsNewProductModalOpen(true);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-400 hover:text-white transition"
+                                    title="تعديل تفاصيل المنتج"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
+                                {/* Stock-only quick edit for Inventory Manager */}
+                                {!can('products.edit') && can('products.stock') && (
+                                  <button
+                                    onClick={() => {
+                                      setEditingProduct(p);
+                                      setIsNewProductModalOpen(true);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold transition"
+                                    title="تعديل كمية المخزون فقط"
+                                  >
+                                    تعديل المخزون
+                                  </button>
+                                )}
 
                                 {/* Duplicate */}
-                                <button
-                                  onClick={() => {
-                                    const copy = StorageService.duplicateProduct(p.id, currentUser.name);
-                                    if (copy) {
-                                      refreshData();
-                                      showToast({
-                                        type: 'success',
-                                        title: 'تم نسخ المنتج بنجاح',
-                                        message: `تم إنشاء نسخة بـ SKU جديد: ${copy.sku}`,
-                                      });
-                                    }
-                                  }}
-                                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
-                                  title="تكرار / نسخ هذا المنتج"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
+                                {can('products.create') && (
+                                  <button
+                                    onClick={() => {
+                                      const copy = StorageService.duplicateProduct(p.id, userProfile?.displayName || currentUser.name);
+                                      if (copy) {
+                                        refreshData();
+                                        showToast({
+                                          type: 'success',
+                                          title: 'تم نسخ المنتج بنجاح',
+                                          message: `تم إنشاء نسخة بـ SKU جديد: ${copy.sku}`,
+                                        });
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
+                                    title="تكرار / نسخ هذا المنتج"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
 
                                 {/* Archive / Restore Toggle */}
-                                <button
-                                  onClick={() => {
-                                    const nextStatus = p.status === 'archived' ? 'active' : 'archived';
-                                    StorageService.setProductStatus(p.id, nextStatus, currentUser.name);
-                                    refreshData();
-                                    showToast({
-                                      type: 'info',
-                                      title: nextStatus === 'archived' ? 'تمت أرشفة المنتج' : 'تمت استعادة تفعيل المنتج',
-                                    });
-                                  }}
-                                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-rose-400 transition"
-                                  title={p.status === 'archived' ? 'إلغاء الأرشفة والتفعيل' : 'أرشفة المنتج'}
-                                >
-                                  {p.status === 'archived' ? (
-                                    <ArchiveRestore className="w-3.5 h-3.5 text-emerald-400" />
-                                  ) : (
-                                    <Archive className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
+                                {can('products.edit') && (
+                                  <button
+                                    onClick={() => {
+                                      const nextStatus = p.status === 'archived' ? 'active' : 'archived';
+                                      StorageService.setProductStatus(p.id, nextStatus, userProfile?.displayName || currentUser.name);
+                                      refreshData();
+                                      showToast({
+                                        type: 'info',
+                                        title: nextStatus === 'archived' ? 'تمت أرشفة المنتج' : 'تمت استعادة تفعيل المنتج',
+                                      });
+                                    }}
+                                    className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-rose-400 transition"
+                                    title={p.status === 'archived' ? 'إلغاء الأرشفة والتفعيل' : 'أرشفة المنتج'}
+                                  >
+                                    {p.status === 'archived' ? (
+                                      <ArchiveRestore className="w-3.5 h-3.5 text-emerald-400" />
+                                    ) : (
+                                      <Archive className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
-                        ))}
+                        ));
+                      })()}
                     </tbody>
                   </table>
                 </div>
+
+                {/* Products Pagination Bar */}
+                {(() => {
+                  const totalFiltered = products.filter((p) => {
+                    if (selectedAdminStore !== 'all' && p.storeId !== selectedAdminStore) return false;
+                    if (productStatusFilter !== 'all' && p.status !== productStatusFilter) return false;
+                    if (productStockFilter === 'low' && p.stock > p.minStockThreshold) return false;
+                    if (productStockFilter === 'out' && p.stock > 0) return false;
+                    if (productSearchQuery.trim()) {
+                      const q = productSearchQuery.toLowerCase();
+                      const matchBasic = p.nameAr.toLowerCase().includes(q) ||
+                        (p.nameEn && p.nameEn.toLowerCase().includes(q)) ||
+                        p.sku.toLowerCase().includes(q) ||
+                        p.barcode.toLowerCase().includes(q) ||
+                        p.brand.toLowerCase().includes(q);
+                      const matchVariant = p.variants?.some(v => v.sku.toLowerCase().includes(q) || v.barcode.toLowerCase().includes(q) || v.title.toLowerCase().includes(q));
+                      if (!matchBasic && !matchVariant) return false;
+                    }
+                    return true;
+                  }).length;
+                  const totalPages = Math.max(1, Math.ceil(totalFiltered / 20));
+                  if (totalPages <= 1) return null;
+                  return (
+                    <div className="p-3 border-t border-zinc-800 bg-zinc-950/60 flex items-center justify-between text-xs text-zinc-400">
+                      <span>صفحة {productsPage} من {totalPages} ({totalFiltered} منتج)</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          disabled={productsPage <= 1}
+                          onClick={() => setProductsPage((p) => Math.max(1, p - 1))}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-200 disabled:opacity-40 flex items-center gap-1"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                          <span>السابق</span>
+                        </button>
+                        <button
+                          disabled={productsPage >= totalPages}
+                          onClick={() => setProductsPage((p) => Math.min(totalPages, p + 1))}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-200 disabled:opacity-40 flex items-center gap-1"
+                        >
+                          <span>التالي</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -976,50 +1291,52 @@ export const AdminLayout: React.FC = () => {
               </div>
 
               {/* Manual Adjust Card */}
-              <form onSubmit={handleManualStockAdjust} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
-                <h3 className="text-xs font-bold text-amber-400">تسوية سريعة لكمية صنف في المخزن:</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="sm:col-span-2">
-                    <label className="block text-zinc-400 mb-1">اختر المنتج:</label>
-                    <select
-                      value={adjustProductId}
-                      onChange={(e) => setAdjustProductId(e.target.value)}
-                      className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
-                      required
-                    >
-                      <option value="">-- اختر صنفًا --</option>
-                      {products.map(p => (
-                        <option key={p.id} value={p.id}>{p.nameAr} (الحالي: {p.stock})</option>
-                      ))}
-                    </select>
+              {can('inventory.adjust') && (
+                <form onSubmit={handleManualStockAdjust} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
+                  <h3 className="text-xs font-bold text-pink-400">تسوية سريعة لكمية صنف في المخزن:</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="sm:col-span-2">
+                      <label className="block text-zinc-400 mb-1">اختر المنتج:</label>
+                      <select
+                        value={adjustProductId}
+                        onChange={(e) => setAdjustProductId(e.target.value)}
+                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
+                        required
+                      >
+                        <option value="">-- اختر صنفًا --</option>
+                        {products.map(p => (
+                          <option key={p.id} value={p.id}>{p.nameAr} (الحالي: {p.stock})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-zinc-400 mb-1">الكمية (+ للإضافة، - للخصم):</label>
+                      <input
+                        type="number"
+                        value={adjustQty}
+                        onChange={(e) => setAdjustQty(parseInt(e.target.value) || 0)}
+                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-zinc-400 mb-1">السبب:</label>
+                      <input
+                        type="text"
+                        value={adjustReason}
+                        onChange={(e) => setAdjustReason(e.target.value)}
+                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1">الكمية (+ للإضافة، - للخصم):</label>
-                    <input
-                      type="number"
-                      value={adjustQty}
-                      onChange={(e) => setAdjustQty(parseInt(e.target.value) || 0)}
-                      className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1">السبب:</label>
-                    <input
-                      type="text"
-                      value={adjustReason}
-                      onChange={(e) => setAdjustReason(e.target.value)}
-                      className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
-                >
-                  تسجيل حركة المخزون
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold"
+                  >
+                    تسجيل حركة المخزون
+                  </button>
+                </form>
+              )}
 
               {/* Movements History */}
               <div className="rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden">
@@ -1040,7 +1357,7 @@ export const AdminLayout: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800/60 font-mono">
-                      {movements.slice(0, 25).map((m) => (
+                      {movements.slice(0, movementsLimit).map((m) => (
                         <tr key={m.id} className="hover:bg-zinc-800/30">
                           <td className="p-3 font-sans font-bold text-white">{m.productName}</td>
                           <td className="p-3">
@@ -1062,547 +1379,68 @@ export const AdminLayout: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                {movements.length > movementsLimit && (
+                  <div className="p-3 border-t border-zinc-800 text-center">
+                    <button
+                      onClick={() => setMovementsLimit((l) => l + 25)}
+                      className="px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-pink-400 text-xs font-bold"
+                    >
+                      عرض المزيد ({movements.length - movementsLimit} حركة متبقية)
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
+
+          {/* 4B. BRANCHES & STOCK TRANSFERS */}
+          {adminTab === 'branches' && <BranchesTab />}
 
           {/* 5. STOCK COUNT (الجرد) */}
-          {adminTab === 'stock_count' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-white">جلسات الجرد الدوري والتسوية</h1>
-                  <p className="text-xs text-zinc-400">مطابقة الفعلي بالنظام واعتماد فروقات الجرد</p>
-                </div>
-                <button
-                  onClick={handleStartStockCount}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
-                >
-                  بدء جلسة جرد جديدة
-                </button>
-              </div>
-
-              {stockCounts.length === 0 ? (
-                <div className="py-16 text-center text-zinc-500">
-                  <ClipboardCheck className="w-12 h-12 mx-auto text-zinc-700 mb-2" />
-                  <p className="text-sm font-bold">لا توجد جلسات جرد سابقة</p>
-                  <p className="text-xs">اضغط على زر "بدء جلسة جرد جديدة" لتوليد قائمة الجرد الميداني</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {stockCounts.map((s) => (
-                    <div key={s.id} className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4">
-                      <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-                        <div>
-                          <span className="font-mono font-black text-amber-400">{s.sessionNumber}</span>
-                          <span className="text-xs text-zinc-400 mr-2">متجر: {s.storeId} · بواسطة: {s.conductedBy}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs px-2.5 py-0.5 rounded-full ${
-                            s.status === 'approved' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'
-                          }`}>
-                            {s.status === 'approved' ? 'معتمد ومُسوّى' : 'قيد المراجعة'}
-                          </span>
-                          {s.status === 'in_progress' && (
-                            <button
-                              onClick={() => handleReconcileStockCount(s.id)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-                            >
-                              اعتماد وتسوية الفروقات
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-right text-xs">
-                          <thead className="text-zinc-500 border-b border-zinc-800">
-                            <tr>
-                              <th className="py-2">الصنف</th>
-                              <th className="py-2">الرصيد بالنظام</th>
-                              <th className="py-2">العدد الفعلي</th>
-                              <th className="py-2">الفارق</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-zinc-800/40 font-mono">
-                            {s.items.map((it, idx) => (
-                              <tr key={idx}>
-                                <td className="py-2 font-sans font-bold text-white">{it.productName}</td>
-                                <td className="py-2">{it.systemStock}</td>
-                                <td className="py-2">
-                                  {s.status === 'in_progress' ? (
-                                    <input
-                                      type="number"
-                                      value={it.countedStock}
-                                      onChange={(e) => {
-                                        StorageService.updateStockCountItem(s.id, it.productId, parseInt(e.target.value) || 0);
-                                        refreshData();
-                                      }}
-                                      className="w-20 bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-white"
-                                    />
-                                  ) : (
-                                    it.countedStock
-                                  )}
-                                </td>
-                                <td className={`py-2 font-bold ${it.difference !== 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                                  {it.difference}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {adminTab === 'stock_count' && <StockCountTab />}
 
           {/* 6. CUSTOMERS CRM */}
-          {adminTab === 'customers' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-white">إدارة علاقات العملاء (CRM)</h1>
-                  <p className="text-xs text-zinc-400">قاعدة بيانات العملاء، فئات الولاء، وسجل الإنفاق</p>
-                </div>
-              </div>
+          {adminTab === 'customers' && <CustomersTab />}
 
-              <div className="rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right text-xs">
-                    <thead className="bg-zinc-950/80 border-b border-zinc-800 text-zinc-400">
-                      <tr>
-                        <th className="p-3.5">العميل</th>
-                        <th className="p-3.5">رقم الهاتف</th>
-                        <th className="p-3.5">المدينة</th>
-                        <th className="p-3.5">الطلبات</th>
-                        <th className="p-3.5">إجمالي المشتريات</th>
-                        <th className="p-3.5">نقاط الولاء</th>
-                        <th className="p-3.5">الفئة</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800/60">
-                      {customers.map((c) => (
-                        <tr key={c.id} className="hover:bg-zinc-800/30">
-                          <td className="p-3.5 font-bold text-white">{c.name}</td>
-                          <td className="p-3.5 font-mono text-zinc-300">{c.phone}</td>
-                          <td className="p-3.5 text-zinc-400">{c.city || 'الرياض'}</td>
-                          <td className="p-3.5 font-mono font-bold text-zinc-200">{c.ordersCount}</td>
-                          <td className="p-3.5 font-mono font-bold text-amber-400">{c.totalSpent} ر.س</td>
-                          <td className="p-3.5 font-mono text-purple-400 font-bold">{c.loyaltyPoints} نقطة</td>
-                          <td className="p-3.5">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              c.tier === 'vip' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-zinc-800 text-zinc-400'
-                            }`}>
-                              {c.tier.toUpperCase()}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {/* 7. SUPPLIERS */}
+          {adminTab === 'suppliers' && <SuppliersTab />}
 
-          {/* 7. SUPPLIERS & PURCHASING */}
-          {(adminTab === 'suppliers' || adminTab === 'purchasing') && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-white">الموردين وأوامر الشراء والتوريد</h1>
-                  <p className="text-xs text-zinc-400">إصدار أوامر التوريد واستلامها وإضافتها تلقائيًا للمخزون</p>
-                </div>
-                <button
-                  onClick={() => setIsNewPoModalOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
-                >
-                  إصدار أمر شراء (PO)
-                </button>
-              </div>
+          {/* 8. PURCHASING PO */}
+          {adminTab === 'purchasing' && <PurchasingTab />}
 
-              <div className="space-y-4">
-                {purchaseOrders.map((po) => (
-                  <div key={po.id} className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
-                    <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-                      <div>
-                        <span className="font-mono font-black text-amber-400">{po.poNumber}</span>
-                        <span className="text-xs text-zinc-300 mr-2 font-bold">{po.supplierName}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-xs px-2.5 py-0.5 rounded-full ${
-                          po.status === 'received' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-cyan-500/20 text-cyan-400'
-                        }`}>
-                          {po.status === 'received' ? 'تم الاستلام والتخزين' : 'طلب قيد الشحن'}
-                        </span>
-                        {po.status !== 'received' && (
-                          <button
-                            onClick={() => handleReceivePO(po.id)}
-                            className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-                          >
-                            تأكيد الاستلام بالمستودع
-                          </button>
-                        )}
-                      </div>
-                    </div>
+          {/* 9. RETURNS */}
+          {adminTab === 'returns' && <ReturnsTab />}
 
-                    <div className="text-xs space-y-1">
-                      {po.items.map((it, idx) => (
-                        <div key={idx} className="flex justify-between py-1 border-b border-zinc-800/40">
-                          <span>{it.productName}</span>
-                          <span className="font-mono font-bold text-white">{it.quantity} قطعة × {it.cost} ر.س</span>
-                        </div>
-                      ))}
-                      <div className="flex justify-between pt-2 font-black text-amber-400">
-                        <span>إجمالي التكلفة:</span>
-                        <span className="font-mono">{po.totalCost} ر.س</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* 10. DELIVERY DISPATCH */}
+          {adminTab === 'delivery' && <DeliveryTab />}
 
-          {/* 8. RETURNS */}
-          {adminTab === 'returns' && (
-            <div className="space-y-6">
-              <h1 className="text-xl sm:text-2xl font-black text-white">سجل المرتجعات والاستبدال</h1>
-              {returns.length === 0 ? (
-                <div className="py-16 text-center text-zinc-500">
-                  <RotateCcw className="w-12 h-12 mx-auto text-zinc-700 mb-2" />
-                  <p className="text-sm font-bold">لا توجد طلبات مرتجعات حالية</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {returns.map(r => (
-                    <div key={r.id} className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-mono font-bold text-rose-400">{r.returnNumber}</span>
-                        <p className="font-bold text-white mt-0.5">{r.productName} ({r.quantity} قطعة)</p>
-                        <p className="text-zinc-500">{r.reason}</p>
-                      </div>
-                      <div className="text-left font-mono">
-                        <span className="font-black text-amber-400">{r.refundAmount} ر.س</span>
-                        <span className="block text-[10px] text-zinc-400">{r.status}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {/* 11. COUPONS & OFFERS & POLLS & MAGAZINE */}
+          {adminTab === 'coupons' && <CouponsTab />}
+          {adminTab === 'offers' && <OffersTab />}
+          {adminTab === 'polls' && <PollsTab />}
+          {adminTab === 'magazine' && <MagazineTab />}
 
-          {/* 9. DELIVERY DISPATCH */}
-          {adminTab === 'delivery' && (
-            <div className="space-y-6">
-              <h1 className="text-xl sm:text-2xl font-black text-white">إدارة شحنات التوصيل والمناديب</h1>
-              <div className="space-y-3">
-                {deliveries.map(d => (
-                  <div key={d.id} className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-mono font-bold text-cyan-400">{d.orderNumber}</span>
-                      <p className="text-white font-semibold mt-0.5">{d.customerName} - {d.address}</p>
-                      <p className="text-zinc-400">المندوب: {d.driverName}</p>
-                    </div>
-                    <select
-                      value={d.status}
-                      onChange={(e) => {
-                        StorageService.updateDeliveryStatus(d.id, e.target.value as DeliveryRecord['status']);
-                        refreshData();
-                        showToast({ type: 'success', title: 'تم تحديث حالة التوصيل' });
-                      }}
-                      className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-200"
-                    >
-                      <option value="waiting">في الانتظار</option>
-                      <option value="assigned">تم التعيين</option>
-                      <option value="picked_up">تم الاستلام</option>
-                      <option value="on_the_way">في الطريق للعميل</option>
-                      <option value="delivered">تم التسليم بنجاح</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* 12. EXPENSES */}
+          {adminTab === 'expenses' && <ExpensesTab />}
 
-          {/* 10. COUPONS & OFFERS */}
-          {(adminTab === 'coupons' || adminTab === 'offers') && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <h1 className="text-xl sm:text-2xl font-black text-white">أكواد الخصم والعروض الترويجية</h1>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {coupons.map(c => (
-                  <div key={c.id} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="font-mono font-black text-base text-amber-400 bg-amber-500/10 px-2 py-1 rounded">
-                        {c.code}
-                      </span>
-                      <span className="text-[10px] text-emerald-400 font-bold">نشط</span>
-                    </div>
-                    <p className="text-zinc-300">
-                      قيمة الخصم: {c.discountType === 'percentage' ? `${c.discountValue}%` : `${c.discountValue} ر.س`}
-                    </p>
-                    <p className="text-zinc-500">الحد الأدنى للطلب: {c.minOrder} ر.س</p>
-                    <p className="text-[10px] text-zinc-500">مرات الاستخدام: {c.timesUsed} مرة</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* 13. REPORTS */}
+          {adminTab === 'reports' && <ReportsTab />}
 
-          {/* 11. EXPENSES */}
-          {adminTab === 'expenses' && (
-            <div className="space-y-6">
-              <h1 className="text-xl sm:text-2xl font-black text-white">سجل المصروفات التشغيلية</h1>
-              <div className="space-y-2">
-                {expenses.map(e => (
-                  <div key={e.id} className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-bold text-white">{e.title}</p>
-                      <p className="text-zinc-500">{e.category} · {e.date}</p>
-                    </div>
-                    <span className="font-mono font-black text-rose-400 text-sm">-{e.amount} ر.س</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* 14. TEAM & RBAC */}
+          {adminTab === 'team' && <TeamTab />}
 
-          {/* 12. REPORTS */}
-          {adminTab === 'reports' && (
-            <div className="space-y-6">
-              <h1 className="text-xl sm:text-2xl font-black text-white">التقارير التحليلية والمالية</h1>
-              <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4">
-                <h3 className="text-sm font-bold text-white">ملخص الضرائب والمبيعات</h3>
-                <div className="grid grid-cols-3 gap-4 text-xs">
-                  <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800">
-                    <span className="text-zinc-400">إجمالي المبيعات شامل الضريبة:</span>
-                    <p className="text-lg font-black text-amber-400 mt-1">{grandSales} ر.س</p>
-                  </div>
-                  <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800">
-                    <span className="text-zinc-400">ضريبة القيمة المضافة المحصلة (15%):</span>
-                    <p className="text-lg font-black text-emerald-400 mt-1">{Math.round(grandSales * 0.15)} ر.س</p>
-                  </div>
-                  <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800">
-                    <span className="text-zinc-400">صافي المبيعات بدون ضريبة:</span>
-                    <p className="text-lg font-black text-cyan-400 mt-1">{Math.round(grandSales * 0.85)} ر.س</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          {/* SHIPPING ZONES (ADEN) */}
+          {adminTab === 'shipping' && <ShippingTab />}
 
-          {/* 13. TEAM & RBAC */}
-          {adminTab === 'team' && (
-            <div className="space-y-6">
-              <h1 className="text-xl sm:text-2xl font-black text-white">فريق العمل ومصفوفة الصلاحيات (RBAC)</h1>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {users.map(u => (
-                  <div key={u.id} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-lg">
-                        {u.avatar || '👤'}
-                      </div>
-                      <div>
-                        <p className="font-bold text-white">{u.name}</p>
-                        <p className="text-zinc-400">{u.email}</p>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-zinc-800 text-amber-400 font-bold border border-zinc-700">
-                      {u.role}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* DIGITAL WALLETS & PAYMENT ACCOUNTS */}
+          {adminTab === 'wallets' && <WalletsTab />}
 
-          {/* 14. SETTINGS */}
-          {adminTab === 'settings' && (
-            <div className="space-y-6 max-w-2xl">
-              <h1 className="text-xl sm:text-2xl font-black text-white">إعدادات المنصة الموحدة</h1>
-              <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4 text-xs">
-                <div>
-                  <label className="block text-zinc-400 mb-1">اسم العلامة التجارية:</label>
-                  <input
-                    type="text"
-                    value={settings.storeNameAr}
-                    onChange={(e) => updateSettings({ ...settings, storeNameAr: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-zinc-400 mb-1">رقم خدمة العملاء واتساب:</label>
-                  <input
-                    type="text"
-                    value={settings.whatsapp}
-                    onChange={(e) => updateSettings({ ...settings, whatsapp: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-zinc-400 mb-1">العملة الرسمية:</label>
-                    <input
-                      type="text"
-                      value={settings.currency}
-                      onChange={(e) => updateSettings({ ...settings, currency: e.target.value })}
-                      className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1">حد الشحن المجاني (ر.س):</label>
-                    <input
-                      type="number"
-                      value={settings.freeShippingThreshold}
-                      onChange={(e) => updateSettings({ ...settings, freeShippingThreshold: parseFloat(e.target.value) || 0 })}
-                      className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
-                    />
-                  </div>
-                </div>
+          {/* HERO SLIDER & BANNERS */}
+          {adminTab === 'hero_slides' && <HeroSlidesTab />}
 
-                <div className="pt-4 border-t border-zinc-800 flex items-center justify-between">
-                  <span className="text-zinc-300">إعادة ضبط البيانات وحذف العمليات التجريبية:</span>
-                  <button
-                    onClick={handleResetDemoData}
-                    className="px-3.5 py-2 rounded-xl bg-rose-600/20 text-rose-300 hover:bg-rose-600/30 border border-rose-500/40 font-bold"
-                  >
-                    استعادة الحالة الافتراضية
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 15. ALBASHA AI ASSISTANT */}
-          {adminTab === 'ai' && (
-            <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-3 rounded-2xl bg-purple-600 text-white shadow-lg shadow-purple-600/20">
-                  <Bot className="w-6 h-6" />
-                </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-white">مستشار الباشا الذكي (Albasha AI)</h1>
-                  <p className="text-xs text-zinc-400">
-                    تحليلات تنبؤية وتوصيات تسويقية وإعادة تعبئة المخزون (تتطلب اعتمادًا بشريًا)
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <button
-                  onClick={() => {
-                    setIsAiLoading(true);
-                    AlbashaAIService.generateSalesSummary().then(res => {
-                      setAiSuggestion(res);
-                      setIsAiLoading(false);
-                    });
-                  }}
-                  className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-purple-500/50 text-right space-y-2 transition group"
-                >
-                  <Sparkles className="w-5 h-5 text-purple-400 group-hover:scale-110 transition" />
-                  <h4 className="text-sm font-bold text-white">ملخص تنفيذي للمبيعات</h4>
-                  <p className="text-xs text-zinc-400">تلخيص مبيعات اليوم والمنتج الأعلى أداءً وهوامش الربح</p>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setIsAiLoading(true);
-                    AlbashaAIService.generateLowStockAdvice().then(res => {
-                      setAiSuggestion(res);
-                      setIsAiLoading(false);
-                    });
-                  }}
-                  className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-purple-500/50 text-right space-y-2 transition group"
-                >
-                  <Boxes className="w-5 h-5 text-amber-400 group-hover:scale-110 transition" />
-                  <h4 className="text-sm font-bold text-white">خطة توريد المخزون الحرج</h4>
-                  <p className="text-xs text-zinc-400">اقتراح كميات الشراء للنواقص بناءً على معدل الاستهلاك</p>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setIsAiLoading(true);
-                    AlbashaAIService.generateCampaignSuggestion().then(res => {
-                      setAiSuggestion(res);
-                      setIsAiLoading(false);
-                    });
-                  }}
-                  className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-purple-500/50 text-right space-y-2 transition group"
-                >
-                  <Tag className="w-5 h-5 text-emerald-400 group-hover:scale-110 transition" />
-                  <h4 className="text-sm font-bold text-white">اقتراح حملة تسويقية متكاملة</h4>
-                  <p className="text-xs text-zinc-400">صياغة كود خصم ورسائل موجهة لعملاء الـ VIP</p>
-                </button>
-              </div>
-
-              {isAiLoading && (
-                <div className="py-12 text-center text-purple-400 space-y-2 animate-pulse">
-                  <Bot className="w-8 h-8 mx-auto" />
-                  <p className="text-xs font-bold">جارٍ تحليل البيانات وصياغة التوصيات الذكية...</p>
-                </div>
-              )}
-
-              {aiSuggestion && !isAiLoading && (
-                <div className="p-6 rounded-2xl bg-purple-950/30 border border-purple-500/40 space-y-4 animate-fadeIn">
-                  <div className="flex items-center justify-between border-b border-purple-500/20 pb-3">
-                    <h3 className="text-sm font-black text-purple-300 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-purple-400" />
-                      <span>{aiSuggestion.title}</span>
-                    </h3>
-                    <span className="text-[10px] text-zinc-400 font-mono">{aiSuggestion.generatedAt}</span>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed font-semibold">
-                    {aiSuggestion.summary}
-                  </p>
-
-                  <div className="space-y-1.5 pt-2">
-                    <span className="text-xs font-bold text-purple-300">النقاط التفصيلية والتوصيات:</span>
-                    <ul className="text-xs text-zinc-300 space-y-1 list-disc list-inside">
-                      {aiSuggestion.details.map((d, i) => (
-                        <li key={i}>{d}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {aiSuggestion.actionableDraft?.couponCode && (
-                    <div className="p-3 bg-zinc-900 rounded-xl border border-purple-500/30 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="text-zinc-400">الكود المقترح:</span>
-                        <strong className="text-amber-400 font-mono ml-2">{aiSuggestion.actionableDraft.couponCode}</strong>
-                      </div>
-                      <button
-                        onClick={() => {
-                          StorageService.saveCoupon({
-                            id: `coup-${Date.now()}`,
-                            code: aiSuggestion.actionableDraft!.couponCode!,
-                            discountType: 'percentage',
-                            discountValue: aiSuggestion.actionableDraft!.discountPercent || 15,
-                            minOrder: 250,
-                            startDate: new Date().toISOString().split('T')[0],
-                            endDate: '2026-11-30',
-                            usageLimit: 200,
-                            timesUsed: 0,
-                            active: true,
-                          });
-                          refreshData();
-                          showToast({ type: 'success', title: 'تم اعتماد وتفعيل الكوبون بنجاح!' });
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold"
-                      >
-                        اعتماد وتفعيل الكوبون
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+          {/* 14. SETTINGS & CUSTOMIZATION */}
+          {adminTab === 'settings' && <CustomizerSettingsTab />}
+          </>
           )}
         </div>
       </main>
@@ -1615,6 +1453,7 @@ export const AdminLayout: React.FC = () => {
             setIsNewProductModalOpen(false);
             setEditingProduct(null);
           }}
+          productToEdit={editingProduct}
           editingProduct={editingProduct}
           initialStoreId={selectedAdminStore === 'all' ? 'perfume' : selectedAdminStore}
           onProductSaved={(savedProduct) => {
@@ -1688,7 +1527,7 @@ export const AdminLayout: React.FC = () => {
             <div className="flex gap-2 pt-2">
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold"
+                className="flex-1 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold"
               >
                 إصدار أمر الشراء
               </button>
