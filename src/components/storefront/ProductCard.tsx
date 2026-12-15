@@ -10,6 +10,7 @@ import { Heart, GitCompareArrows, ShoppingBag, Star } from 'lucide-react';
 import { Product } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
+import { getStoreTheme } from '../../utils/storeThemes';
 
 interface ProductCardProps {
   product: Product;
@@ -34,6 +35,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
 
   const isWishlisted = wishlistIds.includes(product.id);
   const isCompared = compareIds.includes(product.id);
+  const deptTheme = getStoreTheme(product.storeId);
 
   const prodReviews = StorageService.getProductReviews(product.id);
   const avgRating =
@@ -44,7 +46,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       : null;
 
   return (
-    <div className="group rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800/90 hover:border-pink-400/70 dark:hover:border-pink-500/50 overflow-hidden flex flex-col justify-between transition-all duration-300 shadow-sm hover:shadow-xl hover:shadow-pink-600/10">
+    <div className={`group rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800/90 ${deptTheme.borderHover} overflow-hidden flex flex-col justify-between transition-all duration-300 shadow-sm hover:shadow-xl ${deptTheme.cardShadowHover}`}>
       {/* Image Frame */}
       <div
         onClick={() => setSelectedProductForModal(product)}
@@ -112,11 +114,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
 
         {/* Bottom Store + Rating Overlay */}
         <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-lg bg-black/70 backdrop-blur-md text-zinc-100 text-[9px] font-bold">
-            {stores.find((s) => s.id === product.storeId)?.nameAr}
+          <span className="px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-zinc-100 text-[9px] font-bold inline-flex items-center gap-1">
+            <span className={`w-1.5 h-1.5 rounded-full ${deptTheme.dotBg}`} />
+            <span>{stores.find((s) => s.id === product.storeId)?.nameAr}</span>
           </span>
           {avgRating && (
-            <span className="px-1.5 py-0.5 rounded-lg bg-black/70 backdrop-blur-md text-pink-300 text-[10px] font-bold flex items-center gap-0.5">
+            <span className="px-1.5 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-pink-300 text-[10px] font-bold flex items-center gap-0.5">
               <Star className="w-2.5 h-2.5 fill-pink-400 text-pink-400" />
               {avgRating}
             </span>
@@ -127,7 +130,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       {/* Body */}
       <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between text-right">
         <div>
-          <span className="text-[10px] font-extrabold text-pink-600 dark:text-pink-400 uppercase tracking-wider">
+          <span className={`text-[10px] font-extrabold uppercase tracking-wider ${deptTheme.text}`}>
             {product.brand}
           </span>
           <h3

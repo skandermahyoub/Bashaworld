@@ -42,8 +42,14 @@ service cloud.firestore {
       return userDocExists(request.auth.uid) ? getUserData().role : null;
     }
 
+    function isBootstrappedOwner() {
+      return isSignedIn() &&
+        request.auth.token.email == 'skandermahyoub@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
     function isOwner() {
-      return isSignedIn() && isUserActive() && getUserRole() == 'owner';
+      return isBootstrappedOwner() || (isSignedIn() && isUserActive() && getUserRole() == 'owner');
     }
 
     function isAdmin() {
@@ -63,8 +69,10 @@ service cloud.firestore {
     }
 
     function isStaff() {
-      return isSignedIn() && isUserActive() && (
-        getUserRole() in ['owner', 'admin', 'cashier', 'inventory_manager', 'delivery']
+      return isBootstrappedOwner() || (
+        isSignedIn() && isUserActive() && (
+          getUserRole() in ['owner', 'admin', 'cashier', 'inventory_manager', 'delivery']
+        )
       );
     }
 

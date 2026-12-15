@@ -2,12 +2,13 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * ALBASHA WORLD - Floating Left-Edge Utility Dock
- * Contains Theme Toggle (Dark/Light), Currency Switcher, and Global Search
+ * ALBASHA WORLD - Flush Left-Edge Floating Utility Dock
+ * Royal Pink curved dock anchored flush at left-0 with white buttons:
+ * Theme Toggle (Dark/Light), Currency Switcher, Global Search, and WhatsApp.
  */
 
 import React, { useState } from 'react';
-import { Sun, Moon, Search, Coins, Check } from 'lucide-react';
+import { Sun, Moon, Search, Coins, Check, MessageCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 
@@ -19,6 +20,7 @@ export const FloatingSideDock: React.FC = () => {
     setActiveCurrency,
     setIsGlobalSearchOpen,
     mainView,
+    settings,
   } = useApp();
 
   const [isCurrencyMenuOpen, setIsCurrencyMenuOpen] = useState(false);
@@ -32,29 +34,37 @@ export const FloatingSideDock: React.FC = () => {
     { code: 'USD', label: 'دولار أمريكي ($)', short: 'USD' },
   ];
 
+  const handleWhatsAppClick = () => {
+    setIsCurrencyMenuOpen(false);
+    const text = 'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.';
+    const cleanPhone = (settings.whatsapp || '967777313313').replace(/\D/g, '');
+    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
+    window.open(url, '_blank');
+  };
+
   return (
     <div
       aria-label="شريط الأدوات العائم"
-      className="fixed left-2 sm:left-3 top-1/2 -translate-y-1/2 z-40 flex items-center"
+      className="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center"
     >
-      {/* Vertical Floating Pill */}
-      <div className="flex flex-col items-center gap-1.5 p-1.5 rounded-2xl bg-white/90 dark:bg-zinc-900/90 border border-zinc-200/90 dark:border-zinc-800 shadow-2xl shadow-pink-600/10 backdrop-blur-xl">
+      {/* Flush Left-Edge Curved Royal Pink Dock with White Icons */}
+      <div className="flex flex-col items-center gap-1.5 py-3 px-1.5 sm:px-2 rounded-tr-[32px] rounded-br-[32px] rounded-l-none bg-gradient-to-b from-pink-500 via-pink-600 to-rose-600 border-y border-r border-pink-300/40 shadow-[4px_8px_28px_rgba(219,39,119,0.38)] backdrop-blur-xl">
         {/* 1. Theme Dark / Light Toggle */}
         <button
           onClick={toggleThemeMode}
           aria-label={themeMode === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
           title={themeMode === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
-          className="w-9 h-9 rounded-xl flex items-center justify-center bg-zinc-100 hover:bg-pink-50 dark:bg-zinc-800 dark:hover:bg-pink-950/40 text-zinc-700 dark:text-zinc-200 hover:text-pink-600 dark:hover:text-pink-400 transition active:scale-90"
+          className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition active:scale-90"
         >
           {themeMode === 'dark' ? (
-            <Sun className="w-4 h-4 text-pink-400" />
+            <Sun className="w-4 h-4 text-white" />
           ) : (
-            <Moon className="w-4 h-4 text-pink-600" />
+            <Moon className="w-4 h-4 text-white" />
           )}
         </button>
 
-        {/* Divider */}
-        <div className="w-5 h-px bg-zinc-200 dark:bg-zinc-800" />
+        {/* Subtle Divider */}
+        <div className="w-5 h-px bg-white/25" />
 
         {/* 2. Currency Switcher */}
         <div className="relative">
@@ -62,14 +72,12 @@ export const FloatingSideDock: React.FC = () => {
             onClick={() => setIsCurrencyMenuOpen((prev) => !prev)}
             aria-label="تغيير العملة"
             title="تغيير العملة"
-            className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center transition active:scale-90 ${
-              isCurrencyMenuOpen
-                ? 'bg-pink-600 text-white shadow-md shadow-pink-600/25'
-                : 'bg-zinc-100 hover:bg-pink-50 dark:bg-zinc-800 dark:hover:bg-pink-950/40 text-zinc-700 dark:text-zinc-200 hover:text-pink-600 dark:hover:text-pink-400'
+            className={`w-9 h-9 rounded-full flex flex-col items-center justify-center text-white transition active:scale-90 ${
+              isCurrencyMenuOpen ? 'bg-white/25 ring-1 ring-white/50' : 'hover:bg-white/20'
             }`}
           >
-            <Coins className="w-3.5 h-3.5" />
-            <span className="text-[8px] font-black leading-none mt-0.5 tracking-tighter">
+            <Coins className="w-3.5 h-3.5 text-white" />
+            <span className="text-[8px] font-black leading-none mt-0.5 tracking-tighter text-white">
               {activeCurrency}
             </span>
           </button>
@@ -109,8 +117,8 @@ export const FloatingSideDock: React.FC = () => {
           </AnimatePresence>
         </div>
 
-        {/* Divider */}
-        <div className="w-5 h-px bg-zinc-200 dark:bg-zinc-800" />
+        {/* Subtle Divider */}
+        <div className="w-5 h-px bg-white/25" />
 
         {/* 3. Global Search Trigger */}
         <button
@@ -120,9 +128,22 @@ export const FloatingSideDock: React.FC = () => {
           }}
           aria-label="البحث السريع"
           title="البحث السريع في المتجر"
-          className="w-9 h-9 rounded-xl flex items-center justify-center bg-pink-600 hover:bg-pink-500 text-white shadow-md shadow-pink-600/25 transition active:scale-90"
+          className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition active:scale-90"
         >
-          <Search className="w-4 h-4" />
+          <Search className="w-4 h-4 text-white" />
+        </button>
+
+        {/* Subtle Divider */}
+        <div className="w-5 h-px bg-white/25" />
+
+        {/* 4. WhatsApp Direct Inquiry */}
+        <button
+          onClick={handleWhatsAppClick}
+          aria-label="تواصل معنا عبر واتساب"
+          title="تواصل معنا فورياً عبر واتساب"
+          className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition active:scale-90"
+        >
+          <MessageCircle className="w-4 h-4 text-white" />
         </button>
       </div>
     </div>

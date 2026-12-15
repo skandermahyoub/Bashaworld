@@ -12,6 +12,7 @@ import { ChevronRight, ChevronLeft, Pause, Play, Sparkles, ArrowLeft } from 'luc
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { HeroSlide, StoreId } from '../../types';
+import { getStoreTheme } from '../../utils/storeThemes';
 
 interface HeroSliderProps {
   slides?: HeroSlide[];
@@ -47,6 +48,7 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
   if (total === 0) return null;
 
   const currentSlide = slides[safeIndex];
+  const slideTheme = getStoreTheme(currentSlide.targetStoreId);
 
   const handleNext = () => {
     setCurrentIndex((prev) => (prev + 1) % total);
@@ -107,8 +109,8 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
               {/* Royal Cinema Vignette */}
               <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/55 to-black/20" />
               <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/85 via-zinc-950/35 to-transparent" />
-              {/* Subtle Royal Pink Ambient Glow */}
-              <div className="absolute inset-0 bg-gradient-to-tr from-pink-700/20 via-transparent to-transparent pointer-events-none" />
+              {/* Department / Master Ambient Glow */}
+              <div className={`absolute inset-0 bg-gradient-to-tr ${slideTheme.heroAmbient} via-transparent to-transparent pointer-events-none transition-colors duration-700`} />
             </div>
           ))}
 
@@ -123,8 +125,8 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
               className="absolute inset-0 z-20 flex flex-col justify-end p-5 sm:p-10 md:p-14 text-right max-w-2xl"
             >
               {currentSlide.badge && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-600/25 border border-pink-400/50 text-pink-200 text-[11px] sm:text-xs font-extrabold w-fit mb-3 backdrop-blur-md">
-                  <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] sm:text-xs font-extrabold w-fit mb-3 backdrop-blur-md ${slideTheme.heroBadge}`}>
+                  <Sparkles className="w-3.5 h-3.5" />
                   <span>{currentSlide.badge}</span>
                 </div>
               )}
@@ -140,7 +142,7 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
               <div className="pt-4 sm:pt-6 flex items-center gap-3">
                 <button
                   onClick={() => handleSlideAction(currentSlide)}
-                  className="px-5 sm:px-7 py-2.5 sm:py-3.5 rounded-2xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl shadow-pink-600/30 transition-transform hover:scale-105 active:scale-95"
+                  className={`px-5 sm:px-7 py-2.5 sm:py-3.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl transition-transform hover:scale-105 active:scale-95 ${slideTheme.btnSolid}`}
                 >
                   <span>{currentSlide.buttonText || 'اكتشف الآن'}</span>
                   <ArrowLeft className="w-4 h-4" />
@@ -158,11 +160,11 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
               initial={{ width: '0%' }}
               animate={{ width: '100%' }}
               transition={{ duration: SLIDE_DURATION_MS / 1000, ease: 'linear' }}
-              className="h-full bg-gradient-to-l from-pink-400 via-pink-500 to-rose-600 shadow-[0_0_12px_rgba(236,72,153,0.85)]"
+              className={`h-full bg-gradient-to-l ${slideTheme.heroProgress}`}
             />
           ) : (
             <div
-              className="h-full bg-pink-600 transition-all duration-300"
+              className={`h-full transition-all duration-300 ${slideTheme.dotBg}`}
               style={{ width: `${((safeIndex + 1) / total) * 100}%` }}
             />
           )}
@@ -200,6 +202,7 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
             {slides.map((slide, idx) => {
               const active = idx === safeIndex;
               const numLabel = String(idx + 1).padStart(2, '0');
+              const btnTheme = getStoreTheme(slide.targetStoreId);
               return (
                 <button
                   key={slide.id || idx}
@@ -207,7 +210,7 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
                   aria-label={`الشريحة ${idx + 1}`}
                   className={`h-7 min-w-[30px] px-2 rounded-lg text-[11px] font-black font-mono transition-all flex items-center justify-center ${
                     active
-                      ? 'bg-gradient-to-l from-pink-600 to-rose-600 text-white shadow-md shadow-pink-600/25 scale-105'
+                      ? `${btnTheme.btnSolid} shadow-md scale-105`
                       : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400'
                   }`}
                 >

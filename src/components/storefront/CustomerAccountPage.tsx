@@ -17,6 +17,8 @@ import {
   Package,
   Sparkles,
   LogIn,
+  LayoutDashboard,
+  Store,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -36,7 +38,7 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     showToast,
     setIsCartDrawerOpen,
   } = useApp();
-  const { firebaseUser, isAuthenticated, signInWithGoogle } = useAuth();
+  const { firebaseUser, isAuthenticated, signInWithGoogle, can, role } = useAuth();
 
   const [tab, setTab] = useState<'account' | 'wishlist'>(initialTab);
   const [phoneLookup, setPhoneLookup] = useState<string>(() => {
@@ -241,9 +243,38 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                   {isAuthenticated && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">متصل</span>}
                 </div>
                 {isAuthenticated ? (
-                  <div className="text-zinc-500 dark:text-zinc-400">
-                    <p className="font-bold text-zinc-900 dark:text-zinc-200 truncate">{firebaseUser?.displayName}</p>
-                    <p className="font-mono text-[11px] truncate">{firebaseUser?.email}</p>
+                  <div className="space-y-2.5 text-zinc-500 dark:text-zinc-400">
+                    <div>
+                      <p className="font-bold text-zinc-900 dark:text-zinc-200 truncate">{firebaseUser?.displayName}</p>
+                      <p className="font-mono text-[11px] truncate">{firebaseUser?.email}</p>
+                      {role && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-500/15 text-pink-600 dark:text-pink-400 text-[10px] font-black">
+                          الدور: {role === 'owner' ? 'مالك النظام' : role}
+                        </span>
+                      )}
+                    </div>
+                    {(can('admin.access') || can('pos.access')) && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {can('admin.access') && (
+                          <button
+                            onClick={() => setMainView('admin')}
+                            className="flex-1 py-2 px-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 transition shadow"
+                          >
+                            <LayoutDashboard className="w-3.5 h-3.5" />
+                            <span>لوحة الإدارة</span>
+                          </button>
+                        )}
+                        {can('pos.access') && (
+                          <button
+                            onClick={() => setMainView('pos')}
+                            className="flex-1 py-2 px-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:border-pink-500 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 font-extrabold text-[11px] flex items-center justify-center gap-1 transition"
+                          >
+                            <Store className="w-3.5 h-3.5 text-pink-500" />
+                            <span>نقطة البيع</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <button

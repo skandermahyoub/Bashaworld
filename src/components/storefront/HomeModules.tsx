@@ -7,7 +7,7 @@
  * Interactive Polls, Editorial Magazine (with Linked Products), and Contact Us.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Flame,
   Zap,
@@ -15,6 +15,7 @@ import {
   Gift,
   Heart,
   ChevronLeft,
+  ChevronRight,
   Tag,
   TrendingUp,
   Award,
@@ -40,20 +41,52 @@ import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { MagazineArticle, Product, StoreId } from '../../types';
 import { ProductCard } from './ProductCard';
+import { getStoreTheme } from '../../utils/storeThemes';
 
 const getDeptIcon = (id: StoreId, className = 'w-5 h-5') => {
+  const t = getStoreTheme(id);
   switch (id) {
     case 'shisha':
-      return <Flame className={`${className} text-pink-500`} />;
+      return <Flame className={`${className} ${t.iconText}`} />;
     case 'vape':
-      return <Zap className={`${className} text-cyan-500`} />;
+      return <Zap className={`${className} ${t.iconText}`} />;
     case 'perfume':
-      return <Sparkles className={`${className} text-fuchsia-500`} />;
+      return <Sparkles className={`${className} ${t.iconText}`} />;
     case 'boutique':
-      return <Gift className={`${className} text-rose-500`} />;
+      return <Gift className={`${className} ${t.iconText}`} />;
     case 'pets':
-      return <Heart className={`${className} text-emerald-500`} />;
+      return <Heart className={`${className} ${t.iconText}`} />;
   }
+};
+
+const CarouselNavButtons: React.FC<{
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  step?: number;
+}> = ({ scrollRef, step = 340 }) => {
+  const scrollDir = (delta: number) => {
+    scrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        type="button"
+        onClick={() => scrollDir(step)}
+        aria-label="السابق"
+        className="w-8 h-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-pink-500 text-zinc-700 dark:text-zinc-200 hover:text-pink-600 dark:hover:text-pink-400 flex items-center justify-center transition shadow-sm active:scale-95"
+      >
+        <ChevronRight className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => scrollDir(-step)}
+        aria-label="التالي"
+        className="w-8 h-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-pink-500 text-zinc-700 dark:text-zinc-200 hover:text-pink-600 dark:hover:text-pink-400 flex items-center justify-center transition shadow-sm active:scale-95"
+      >
+        <ChevronLeft className="w-4 h-4" />
+      </button>
+    </div>
+  );
 };
 
 /* ============================================================================
@@ -94,16 +127,17 @@ export const DepartmentCarouselsSection: React.FC = () => {
             .sort((a, b) => a.order - b.order);
 
           if (storeCats.length === 0) return null;
+          const deptTheme = getStoreTheme(store.id);
 
           return (
             <div
               key={store.id}
-              className="rounded-3xl bg-white dark:bg-zinc-900/75 border border-zinc-200 dark:border-zinc-800/90 p-4 sm:p-5 shadow-sm"
+              className={`rounded-3xl bg-white dark:bg-zinc-900/75 border border-zinc-200 dark:border-zinc-800/90 ${deptTheme.ringAccent} p-4 sm:p-5 shadow-sm`}
             >
               {/* Department Header */}
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-pink-500/12 border border-pink-500/25 flex items-center justify-center shrink-0">
+                  <div className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${deptTheme.iconBox}`}>
                     {getDeptIcon(store.id)}
                   </div>
                   <div className="min-w-0">
@@ -111,7 +145,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                       <h3 className="text-sm sm:text-base font-black text-zinc-900 dark:text-white truncate">
                         {store.nameAr}
                       </h3>
-                      <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-600 dark:text-pink-400 border border-pink-500/20">
+                      <span className={`hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${deptTheme.badgeSoft}`}>
                         {store.badge}
                       </span>
                     </div>
@@ -127,7 +161,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                     setSelectedCategory('all');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-pink-600 dark:bg-zinc-800 dark:hover:bg-pink-600 text-zinc-700 hover:text-white dark:text-zinc-200 text-[11px] font-extrabold flex items-center gap-1 transition shrink-0"
+                  className={`px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 ${deptTheme.hoverSolidBtn} text-[11px] font-extrabold flex items-center gap-1 transition shrink-0`}
                 >
                   <span>عرض الكل</span>
                   <ChevronLeft className="w-3.5 h-3.5" />
@@ -150,7 +184,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                         setSelectedCategory(cat.id);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="snap-start shrink-0 w-[165px] sm:w-[200px] group rounded-2xl overflow-hidden bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 hover:border-pink-500/70 transition-all text-right flex flex-col justify-between shadow-sm hover:shadow-lg hover:shadow-pink-600/10"
+                      className={`snap-start shrink-0 w-[165px] sm:w-[200px] group rounded-2xl overflow-hidden bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 ${deptTheme.borderHover} transition-all text-right flex flex-col justify-between shadow-sm hover:shadow-lg ${deptTheme.cardShadowHover}`}
                     >
                       <div className="relative h-28 w-full overflow-hidden bg-zinc-200 dark:bg-zinc-900">
                         <img
@@ -159,21 +193,21 @@ export const DepartmentCarouselsSection: React.FC = () => {
                           className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
-                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-pink-600/90 text-white text-[10px] font-black shadow">
+                        <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-lg text-[10px] font-black shadow ${deptTheme.badgeSolid}`}>
                           {catProducts.length} منتج
                         </span>
                       </div>
 
                       <div className="p-3 flex items-center justify-between gap-2 w-full">
                         <div className="min-w-0">
-                          <h4 className="text-xs sm:text-[13px] font-black text-zinc-900 dark:text-white group-hover:text-pink-600 dark:group-hover:text-pink-400 truncate transition">
+                          <h4 className="text-xs sm:text-[13px] font-black text-zinc-900 dark:text-white truncate transition">
                             {cat.nameAr}
                           </h4>
                           <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
                             {cat.nameEn}
                           </span>
                         </div>
-                        <div className="w-7 h-7 rounded-lg bg-pink-500/10 text-pink-600 dark:text-pink-400 group-hover:bg-pink-600 group-hover:text-white flex items-center justify-center shrink-0 transition">
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition ${deptTheme.brandBadge}`}>
                           <ChevronLeft className="w-4 h-4" />
                         </div>
                       </div>
@@ -230,6 +264,7 @@ export const OffersSection: React.FC = () => {
       <div className="flex items-stretch gap-4 overflow-x-auto no-scrollbar pb-2 snap-x">
         {offers.map((offer) => {
           const storeObj = stores.find((s) => s.id === offer.storeId);
+          const offerTheme = getStoreTheme(offer.storeId);
           const bgImg =
             offer.bannerImage ||
             storeObj?.coverImage ||
@@ -243,22 +278,23 @@ export const OffersSection: React.FC = () => {
                 setSelectedCategory('all');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="snap-start shrink-0 w-[86vw] sm:w-[420px] md:w-[460px] h-48 sm:h-56 relative rounded-3xl overflow-hidden border border-zinc-200 dark:border-zinc-800 hover:border-pink-500/70 cursor-pointer group shadow-lg hover:shadow-2xl hover:shadow-pink-600/15 transition-all"
+              className={`snap-start shrink-0 w-[86vw] sm:w-[420px] md:w-[460px] h-48 sm:h-56 relative rounded-3xl overflow-hidden border border-zinc-200 dark:border-zinc-800 ${offerTheme.borderHover} cursor-pointer group shadow-lg hover:shadow-2xl ${offerTheme.cardShadowHover} transition-all`}
             >
               <img
                 src={bgImg}
                 alt={offer.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
               />
-              <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/95 via-zinc-950/70 to-pink-950/35" />
+              <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/95 via-zinc-950/70 to-black/30" />
+              <div className={`absolute inset-0 bg-gradient-to-tr ${offerTheme.heroAmbient} via-transparent to-transparent`} />
 
               <div className="absolute inset-0 p-5 sm:p-6 flex flex-col justify-between text-right">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-pink-600 text-white text-[10px] font-black shadow">
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black shadow ${offerTheme.badgeSolid}`}>
                     {offer.badgeText || typeLabels[offer.type] || 'عرض مميز'}
                   </span>
                   {offer.discountPercent > 0 && (
-                    <span className="px-3 py-1 rounded-xl bg-white/15 backdrop-blur-md border border-white/25 text-pink-200 font-black text-xs">
+                    <span className="px-3 py-1 rounded-xl bg-white/15 backdrop-blur-md border border-white/25 text-white font-black text-xs">
                       وفر {offer.discountPercent}%
                     </span>
                   )}
@@ -266,8 +302,9 @@ export const OffersSection: React.FC = () => {
 
                 <div>
                   {storeObj && (
-                    <span className="text-[11px] font-bold text-pink-300 block mb-1">
-                      {storeObj.nameAr}
+                    <span className="text-[11px] font-bold text-zinc-200 flex items-center gap-1.5 mb-1">
+                      <span className={`w-2 h-2 rounded-full ${offerTheme.dotBg}`} />
+                      <span>{storeObj.nameAr}</span>
                     </span>
                   )}
                   <h3 className="text-base sm:text-lg font-black text-white leading-snug line-clamp-2">
@@ -277,7 +314,7 @@ export const OffersSection: React.FC = () => {
                     <span className="text-[10px] text-zinc-300 font-mono">
                       حتى {offer.endDate}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-pink-600 group-hover:bg-pink-500 text-white text-xs font-extrabold transition shadow">
+                    <span className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold transition shadow ${offerTheme.btnSolid}`}>
                       <span>استفد من العرض</span>
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </span>
@@ -475,6 +512,7 @@ export const StoreFeaturesSection: React.FC = () => {
  * ========================================================================== */
 export const PollsSection: React.FC = () => {
   const { refreshCounter, refreshData, showToast } = useApp();
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [votedMap, setVotedMap] = useState<Record<string, string>>(() =>
     StorageService.getUserPollVotes()
   );
@@ -501,17 +539,23 @@ export const PollsSection: React.FC = () => {
 
   return (
     <section id="polls-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-12 w-full space-y-5">
-      <div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
-          <BarChart3 className="w-3.5 h-3.5" />
-          رأيك يصنع تشكيلتنا القادمة
-        </span>
-        <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
-          استطلاعات رأي مجتمع الباشا
-        </h2>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
+            <BarChart3 className="w-3.5 h-3.5" />
+            رأيك يصنع تشكيلتنا القادمة
+          </span>
+          <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
+            استطلاعات رأي مجتمع الباشا
+          </h2>
+        </div>
+        <CarouselNavButtons scrollRef={scrollRef} step={420} />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+      <div
+        ref={scrollRef}
+        className="flex items-stretch gap-4 sm:gap-5 overflow-x-auto no-scrollbar snap-x scroll-smooth pb-2"
+      >
         {polls.map((poll) => {
           const userChoice = votedMap[poll.id];
           const totalVotes = poll.options.reduce((sum, o) => sum + (o.votes || 0), 0);
@@ -519,7 +563,7 @@ export const PollsSection: React.FC = () => {
           return (
             <div
               key={poll.id}
-              className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4"
+              className="snap-start shrink-0 w-[86vw] sm:w-[430px] lg:w-[calc(50%-10px)] p-5 sm:p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-4 flex flex-col justify-between"
             >
               <div className="space-y-1">
                 <h3 className="text-base font-black text-zinc-900 dark:text-white leading-snug">
@@ -595,12 +639,17 @@ export const MagazineSection: React.FC = () => {
   const { stores, refreshCounter, setSelectedProductForModal, addToCart, formatPrice } = useApp();
   const [selectedDept, setSelectedDept] = useState<StoreId | 'all'>('all');
   const [activeArticle, setActiveArticle] = useState<MagazineArticle | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const articles = useMemo(() => {
     const list = StorageService.getArticles().filter((a) => a.active);
     if (selectedDept === 'all') return list;
     return list.filter((a) => a.storeId === selectedDept);
   }, [selectedDept, refreshCounter]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+  }, [selectedDept]);
 
   const allProducts = useMemo(() => StorageService.getProducts(), [refreshCounter]);
 
@@ -613,41 +662,59 @@ export const MagazineSection: React.FC = () => {
   return (
     <section id="magazine-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-12 w-full space-y-5">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
-            <BookOpen className="w-3.5 h-3.5" />
-            مقالات وإصدارات إعلانية مصورة
-          </span>
-          <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
-            مجلة عالم الباشا
-          </h2>
+        <div className="flex items-end justify-between gap-3 w-full md:w-auto">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
+              <BookOpen className="w-3.5 h-3.5" />
+              مقالات وإصدارات إعلانية مصورة
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
+              مجلة عالم الباشا
+            </h2>
+          </div>
+          <div className="md:hidden">
+            <CarouselNavButtons scrollRef={scrollRef} step={320} />
+          </div>
         </div>
 
-        {/* Department Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          <button
-            onClick={() => setSelectedDept('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border transition ${
-              selectedDept === 'all'
-                ? 'bg-pink-600 text-white border-pink-500 shadow'
-                : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
-            }`}
-          >
-            كل الأقسام
-          </button>
-          {stores.map((s) => (
+        {/* Department Filter Pills + Desktop Carousel Arrows */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
             <button
-              key={s.id}
-              onClick={() => setSelectedDept(s.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition ${
-                selectedDept === s.id
+              onClick={() => setSelectedDept('all')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border transition ${
+                selectedDept === 'all'
                   ? 'bg-pink-600 text-white border-pink-500 shadow'
                   : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
               }`}
             >
-              {s.nameAr}
+              كل الأقسام
             </button>
-          ))}
+            {stores.map((s) => {
+              const sTheme = getStoreTheme(s.id);
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => setSelectedDept(s.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition flex items-center gap-1.5 ${
+                    selectedDept === s.id
+                      ? sTheme.activeChip
+                      : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      selectedDept === s.id ? 'bg-white' : sTheme.dotBg
+                    }`}
+                  />
+                  <span>{s.nameAr}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="hidden md:block">
+            <CarouselNavButtons scrollRef={scrollRef} step={380} />
+          </div>
         </div>
       </div>
 
@@ -656,16 +723,20 @@ export const MagazineSection: React.FC = () => {
           لا توجد مقالات منشورة في هذا القسم حالياً.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div
+          ref={scrollRef}
+          className="flex items-stretch gap-4 sm:gap-5 overflow-x-auto no-scrollbar snap-x scroll-smooth pb-2"
+        >
           {articles.map((article) => {
             const dept = stores.find((s) => s.id === article.storeId);
+            const artTheme = getStoreTheme(article.storeId);
             const linkedCount = (article.relatedProductIds || []).length;
 
             return (
               <article
                 key={article.id}
                 onClick={() => setActiveArticle(article)}
-                className="group cursor-pointer rounded-3xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-pink-500/60 shadow-sm hover:shadow-xl hover:shadow-pink-600/10 transition-all flex flex-col justify-between"
+                className={`snap-start shrink-0 w-[82vw] sm:w-[330px] lg:w-[calc(33.333%-14px)] group cursor-pointer rounded-3xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 ${artTheme.borderHover} shadow-sm hover:shadow-xl ${artTheme.cardShadowHover} transition-all flex flex-col justify-between`}
               >
                 <div className="relative h-48 overflow-hidden bg-zinc-200 dark:bg-zinc-950">
                   <img
@@ -675,7 +746,7 @@ export const MagazineSection: React.FC = () => {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
                   <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10px] font-black shadow">
+                    <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black shadow ${artTheme.badgeSolid}`}>
                       {dept?.nameAr || article.storeId}
                     </span>
                     {article.featured && (
@@ -743,7 +814,7 @@ export const MagazineSection: React.FC = () => {
                   <X className="w-5 h-5" />
                 </button>
                 <div className="absolute bottom-5 right-5 left-5">
-                  <span className="px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10px] font-black">
+                  <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black ${getStoreTheme(activeArticle.storeId).badgeSolid}`}>
                     {stores.find((s) => s.id === activeArticle.storeId)?.nameAr}
                   </span>
                   <h2 className="text-xl sm:text-2xl font-black text-white mt-2 leading-snug">
@@ -938,6 +1009,81 @@ export const ContactSection: React.FC = () => {
             <span>إرسال عبر واتساب عالم الباشا</span>
           </button>
         </form>
+      </div>
+    </section>
+  );
+};
+
+/* ============================================================================
+ * 8. Famous Brands Carousel (العلامات التجارية الشهيرة - تحرك تلقائي ويدوي)
+ * ========================================================================== */
+export const BrandsSection: React.FC = () => {
+  const { setSelectedStore, setSelectedCategory, refreshCounter } = useApp();
+  const brands = useMemo(() => StorageService.getBrands(), [refreshCounter]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    if (isPaused || brands.length <= 2) return;
+    const timer = setInterval(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 4) return;
+      if (Math.abs(el.scrollLeft) >= maxScroll - 10) {
+        el.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        el.scrollBy({ left: -210, behavior: 'smooth' });
+      }
+    }, 2600);
+    return () => clearInterval(timer);
+  }, [isPaused, brands.length]);
+
+  return (
+    <section id="brands-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-10 w-full space-y-4">
+      <div className="flex items-end justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
+            <Award className="w-3.5 h-3.5" />
+            العلامات التجارية النخبوية
+          </span>
+          <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
+            الوكلاء والماركات العالمية المعتمدة في عالم الباشا
+          </h2>
+        </div>
+
+        <CarouselNavButtons scrollRef={scrollRef} step={260} />
+      </div>
+
+      <div
+        ref={scrollRef}
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onTouchStart={() => setIsPaused(true)}
+        onTouchEnd={() => setIsPaused(false)}
+        className="flex items-stretch gap-3 overflow-x-auto no-scrollbar snap-x scroll-smooth py-1"
+      >
+        {brands.map((b) => {
+          const brandTheme = getStoreTheme(b.storeId);
+          return (
+            <button
+              key={b.id}
+              onClick={() => {
+                setSelectedStore(b.storeId);
+                setSelectedCategory('all');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`snap-start shrink-0 w-[132px] sm:w-[154px] p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 ${brandTheme.borderHover} transition-all text-center flex flex-col items-center justify-center gap-2 shadow-sm group hover:shadow-md ${brandTheme.cardShadowHover} hover:-translate-y-0.5`}
+            >
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm transition-colors ${brandTheme.brandBadge}`}>
+                {b.name.charAt(0)}
+              </div>
+              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 truncate w-full">
+                {b.name}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

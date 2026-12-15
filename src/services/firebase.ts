@@ -1,3 +1,8 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
@@ -59,18 +64,23 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Validate read-only connection to Firestore without requiring open write rules
+// Validate read-only connection to Firestore with robust offline & timeout fallback
 export async function testFirestoreConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Firestore connection timeout')), 4000)
+    );
+    await Promise.race([
+      getDocFromServer(doc(db, 'test', 'connection')),
+      timeoutPromise,
+    ]);
     return true;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('the client is offline') || msg.includes('unavailable')) {
-      console.error('Please check your Firebase configuration:', msg);
+    if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('timeout')) {
+      // Operating in resilient local/offline cache mode
       return false;
     }
-    // Permission error on test/connection or missing doc still indicates network reachability if server responded
-    return !msg.includes('offline');
+    return true;
   }
 }

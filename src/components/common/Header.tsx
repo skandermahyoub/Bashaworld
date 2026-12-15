@@ -42,6 +42,7 @@ import { useAuth } from '../../context/AuthContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { StoreId } from '../../types';
 import { ROLE_DEFINITIONS, UserRole } from '../../types/auth';
+import { getStoreTheme } from '../../utils/storeThemes';
 
 export const Header: React.FC = () => {
   const {
@@ -82,17 +83,18 @@ export const Header: React.FC = () => {
   const cartItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const getStoreIcon = (id: StoreId) => {
+    const t = getStoreTheme(id);
     switch (id) {
       case 'shisha':
-        return <Flame className="w-4 h-4 text-pink-500" />;
+        return <Flame className={`w-4 h-4 ${t.iconText}`} />;
       case 'vape':
-        return <Zap className="w-4 h-4 text-cyan-500" />;
+        return <Zap className={`w-4 h-4 ${t.iconText}`} />;
       case 'perfume':
-        return <Sparkles className="w-4 h-4 text-fuchsia-500" />;
+        return <Sparkles className={`w-4 h-4 ${t.iconText}`} />;
       case 'boutique':
-        return <Gift className="w-4 h-4 text-rose-500" />;
+        return <Gift className={`w-4 h-4 ${t.iconText}`} />;
       case 'pets':
-        return <Heart className="w-4 h-4 text-emerald-500" />;
+        return <Heart className={`w-4 h-4 ${t.iconText}`} />;
     }
   };
 
@@ -145,9 +147,16 @@ export const Header: React.FC = () => {
             }}
             className="flex items-center gap-3 text-right focus:outline-none group min-w-0"
           >
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500 via-pink-600 to-rose-700 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-pink-600/25 ring-2 ring-pink-400/30 group-hover:scale-105 transition shrink-0">
-              ب
-            </div>
+            <img
+              src="/assets/albasha-logo-light.png"
+              alt={settings.storeNameAr || 'عالم الباشا للتسوق'}
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-md group-hover:scale-105 transition shrink-0 dark:hidden"
+            />
+            <img
+              src="/assets/albasha-logo-dark.png"
+              alt={settings.storeNameAr || 'عالم الباشا للتسوق'}
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-md group-hover:scale-105 transition shrink-0 hidden dark:block"
+            />
             <div className="flex flex-col min-w-0">
               <span className="text-base sm:text-lg font-black tracking-tight text-zinc-900 dark:text-white group-hover:text-pink-600 dark:group-hover:text-pink-400 transition truncate">
                 {settings.storeNameAr || 'عالم الباشا'}
@@ -158,14 +167,14 @@ export const Header: React.FC = () => {
             </div>
           </button>
 
-          {/* Main Menu Drawer Button ONLY */}
+          {/* Main Menu Drawer Button Icon-Only (Borderless) */}
           <button
             onClick={() => setIsDrawerOpen(true)}
             aria-label="القائمة الرئيسية"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-zinc-100 hover:bg-pink-50 dark:bg-zinc-900 dark:hover:bg-pink-950/40 border border-zinc-200 dark:border-zinc-800 hover:border-pink-400/60 dark:hover:border-pink-500/50 text-zinc-800 dark:text-zinc-100 font-bold text-xs sm:text-sm transition-all shadow-sm active:scale-95 shrink-0"
+            className="p-2 text-pink-600 dark:text-pink-400 hover:text-pink-500 dark:hover:text-pink-300 transition-transform hover:scale-105 active:scale-90 focus:outline-none shrink-0"
+            title="القائمة الرئيسية"
           >
-            <Menu className="w-4 h-4 text-pink-600 dark:text-pink-400" />
-            <span>القائمة الرئيسية</span>
+            <Menu className="w-6 h-6 stroke-[2.25]" />
           </button>
         </div>
       </header>
@@ -194,9 +203,16 @@ export const Header: React.FC = () => {
               {/* Drawer Header */}
               <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-900/60">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center text-white font-black text-base shadow-md shadow-pink-600/20">
-                    ب
-                  </div>
+                  <img
+                    src="/assets/albasha-logo-light.png"
+                    alt={settings.storeNameAr || 'عالم الباشا للتسوق'}
+                    className="w-12 h-12 object-contain drop-shadow-sm shrink-0 dark:hidden"
+                  />
+                  <img
+                    src="/assets/albasha-logo-dark.png"
+                    alt={settings.storeNameAr || 'عالم الباشا للتسوق'}
+                    className="w-12 h-12 object-contain drop-shadow-sm shrink-0 hidden dark:block"
+                  />
                   <div>
                     <h2 className="text-sm font-black text-zinc-900 dark:text-white">
                       {settings.storeNameAr || 'عالم الباشا'}
@@ -325,30 +341,37 @@ export const Header: React.FC = () => {
                     {stores
                       .filter((s) => s.active)
                       .sort((a, b) => a.order - b.order)
-                      .map((store) => (
-                        <button
-                          key={store.id}
-                          onClick={() => {
-                            setSelectedStore(store.id);
-                            setMainView('storefront');
-                            setIsDrawerOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-xs transition ${
-                            selectedStore === store.id && mainView === 'storefront'
-                              ? 'bg-pink-500/15 border-pink-500/50 text-pink-700 dark:text-pink-300 font-bold'
-                              : 'bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-pink-400/50'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            {getStoreIcon(store.id)}
-                            <div className="text-right">
-                              <span className="block font-bold">{store.nameAr}</span>
-                              <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{store.badge}</span>
+                      .map((store) => {
+                        const storeTheme = getStoreTheme(store.id);
+                        return (
+                          <button
+                            key={store.id}
+                            onClick={() => {
+                              setSelectedStore(store.id);
+                              setMainView('storefront');
+                              setIsDrawerOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-xs transition ${
+                              selectedStore === store.id && mainView === 'storefront'
+                                ? storeTheme.activeNavCard
+                                : `bg-zinc-50 dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 ${storeTheme.borderHover}`
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${storeTheme.iconBox}`}
+                              >
+                                {getStoreIcon(store.id)}
+                              </span>
+                              <div className="text-right">
+                                <span className="block font-bold">{store.nameAr}</span>
+                                <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{store.badge}</span>
+                              </div>
                             </div>
-                          </div>
-                          <ChevronLeft className="w-4 h-4 text-zinc-400" />
-                        </button>
-                      ))}
+                            <ChevronLeft className="w-4 h-4 text-zinc-400" />
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
 

@@ -30,6 +30,33 @@ import { UserProfile, UserRole } from '../types/auth';
 import { AuditLog } from '../types';
 
 const googleProvider = new GoogleAuthProvider();
+const BOOTSTRAP_OWNER_EMAIL = 'skandermahyoub@gmail.com';
+
+function isVerifiedBootstrapOwner(user: FirebaseUser | null): boolean {
+  return Boolean(
+    user &&
+      user.email &&
+      user.email.toLowerCase() === BOOTSTRAP_OWNER_EMAIL &&
+      user.emailVerified
+  );
+}
+
+function buildBootstrapOwnerProfile(user: FirebaseUser): UserProfile {
+  const nowIso = new Date().toISOString();
+  return {
+    uid: user.uid,
+    displayName: user.displayName || 'مالك عالم الباشا',
+    email: user.email || BOOTSTRAP_OWNER_EMAIL,
+    role: 'owner',
+    active: true,
+    phone: user.phoneNumber || '',
+    avatar: user.photoURL || '',
+    storeId: 'all',
+    storeIds: ['shisha', 'vape', 'perfume', 'boutique', 'pets'],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
 
 function toIsoString(val: unknown): string {
   if (!val) return new Date().toISOString();
@@ -61,6 +88,10 @@ export class AuthService {
           onProfileLoaded(firebaseUser, profile);
         } catch (err) {
           console.error('[AuthService] Error fetching user profile:', err);
+          if (isVerifiedBootstrapOwner(firebaseUser)) {
+            onProfileLoaded(firebaseUser, buildBootstrapOwnerProfile(firebaseUser));
+            return;
+          }
           if (onError) onError(err);
           onProfileLoaded(firebaseUser, null);
         }
@@ -74,14 +105,27 @@ export class AuthService {
 
   /**
    * Retrieve User Profile from Firestore: users/{uid}
+   * Auto-provisions verified owner profile for the primary store owner if missing.
    */
   static async getUserProfile(uid: string): Promise<UserProfile | null> {
     const path = `users/${uid}`;
+    const current = auth.currentUser;
+    const isBootstrapOwner = Boolean(current && current.uid === uid && isVerifiedBootstrapOwner(current));
+
     try {
       const userRef = doc(db, 'users', uid);
       const snapshot = await getDoc(userRef);
 
       if (!snapshot.exists()) {
+        if (isBootstrapOwner && current) {
+          const ownerProfile = buildBootstrapOwnerProfile(current);
+          try {
+            await this.createProfileDocument(ownerProfile);
+          } catch (createErr) {
+            console.warn('[AuthService] Non-blocking owner profile persistence warning:', createErr);
+          }
+          return ownerProfile;
+        }
         return null;
       }
 
@@ -100,6 +144,11 @@ export class AuthService {
         updatedAt: toIsoString(data.updatedAt),
       };
     } catch (error) {
+      if (isBootstrapOwner && current) {
+        const ownerProfile = buildBootstrapOwnerProfile(current);
+        this.createProfileDocument(ownerProfile).catch(() => {});
+        return ownerProfile;
+      }
       handleFirestoreError(error, OperationType.GET, path);
     }
   }
@@ -114,8 +163,12 @@ export class AuthService {
     try {
       profile = await this.getUserProfile(user.uid);
     } catch (err) {
-      // Allow UI to handle missing/denied profile gracefully after auth succeeds
-      console.warn('[AuthService] Post-login profile lookup notice:', err);
+      if (isVerifiedBootstrapOwner(user)) {
+        profile = buildBootstrapOwnerProfile(user);
+      } else {
+        // Allow UI to handle missing/denied profile gracefully after auth succeeds
+        console.warn('[AuthService] Post-login profile lookup notice:', err);
+      }
     }
     return { user, profile };
   }

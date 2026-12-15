@@ -19,12 +19,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
+import { getStoreTheme } from '../../utils/storeThemes';
 import { HeroSlider } from './HeroSlider';
 import { NewsTickerBar } from './NewsTickerBar';
 import { ProductCard } from './ProductCard';
 import {
   DepartmentCarouselsSection,
   OffersSection,
+  BrandsSection,
   PopularProductsSection,
   StoreFeaturesSection,
   PollsSection,
@@ -73,12 +75,7 @@ export const StorefrontHome: React.FC = () => {
 
   const activeStoreObj = stores.find((s) => s.id === selectedStore);
   const activeCategoryObj = categories.find((c) => c.id === selectedCategory);
-
-  const handleWhatsAppClick = () => {
-    const text = 'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.';
-    const url = `https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
-  };
+  const activeTheme = getStoreTheme(selectedStore);
 
   return (
     <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col transition-colors duration-300">
@@ -96,6 +93,9 @@ export const StorefrontHome: React.FC = () => {
 
           {/* 4. Featured Offers Horizontal Ad Cards */}
           <OffersSection />
+
+          {/* 4.5 Famous Brands Section */}
+          <BrandsSection />
 
           {/* 5. Popular Products Showcase (Bestsellers, Most Requested, Offers, New) */}
           <PopularProductsSection
@@ -132,6 +132,7 @@ export const StorefrontHome: React.FC = () => {
               />
               <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
               <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/90 via-zinc-950/40 to-transparent" />
+              <div className={`absolute inset-0 bg-gradient-to-tr ${activeTheme.heroAmbient} via-transparent to-transparent`} />
             </div>
 
             <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 text-right w-full space-y-3">
@@ -154,7 +155,7 @@ export const StorefrontHome: React.FC = () => {
                     <ChevronLeft className="w-3.5 h-3.5 text-zinc-500" />
                     <button
                       onClick={() => setSelectedCategory('all')}
-                      className="hover:text-pink-400 font-bold transition"
+                      className="hover:text-white font-bold transition"
                     >
                       {activeStoreObj.nameAr}
                     </button>
@@ -163,13 +164,13 @@ export const StorefrontHome: React.FC = () => {
                 {activeCategoryObj && (
                   <>
                     <ChevronLeft className="w-3.5 h-3.5 text-zinc-500" />
-                    <span className="text-pink-400 font-black">{activeCategoryObj.nameAr}</span>
+                    <span className="text-white font-black">{activeCategoryObj.nameAr}</span>
                   </>
                 )}
               </div>
 
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-600/25 border border-pink-400/40 text-pink-200 text-xs font-bold">
-                <Award className="w-3.5 h-3.5 text-pink-400" />
+              <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold backdrop-blur-md ${activeTheme.heroBadge}`}>
+                <Award className="w-3.5 h-3.5" />
                 <span>{activeStoreObj ? activeStoreObj.badge : 'كتالوج عالم الباشا الكامل'}</span>
               </div>
 
@@ -242,7 +243,7 @@ export const StorefrontHome: React.FC = () => {
                   onClick={() => setSelectedCategory('all')}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition whitespace-nowrap border ${
                     selectedCategory === 'all'
-                      ? 'bg-pink-600 text-white border-pink-500 shadow'
+                      ? activeTheme.activeChip
                       : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
                   }`}
                 >
@@ -254,7 +255,7 @@ export const StorefrontHome: React.FC = () => {
                     onClick={() => setSelectedCategory(cat.id)}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap border ${
                       selectedCategory === cat.id
-                        ? 'bg-pink-600 text-white border-pink-500 shadow'
+                        ? activeTheme.activeChip
                         : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
                     }`}
                   >
@@ -292,15 +293,6 @@ export const StorefrontHome: React.FC = () => {
         </>
       )}
 
-      {/* Floating WhatsApp Quick Action */}
-      <button
-        onClick={handleWhatsAppClick}
-        className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30 p-3 sm:p-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white shadow-2xl flex items-center justify-center transition-transform hover:scale-110 active:scale-95"
-        title="تواصل معنا فورياً عبر واتساب"
-      >
-        <MessageCircle className="w-5 h-5 sm:w-6 sm:h-6" />
-      </button>
-
       {/* Luxury Aden Footer */}
       <footer className="w-full border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 mt-auto text-zinc-600 dark:text-zinc-400 text-xs pb-24 md:pb-24 transition-colors">
         <div className="border-b border-zinc-200 dark:border-zinc-900 bg-zinc-50 dark:bg-zinc-900/50 py-4 px-4 sm:px-6">
@@ -326,20 +318,27 @@ export const StorefrontHome: React.FC = () => {
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 text-right">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-rose-700 flex items-center justify-center text-white font-black text-sm shadow">
-                  ب
-                </div>
+            <div className="space-y-3 flex flex-col items-center text-center">
+              <div className="flex flex-col items-center gap-3">
+                <img
+                  src="/assets/albasha-logo-light.png"
+                  alt="عالم الباشا للتسوق"
+                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-lg shrink-0 dark:hidden"
+                />
+                <img
+                  src="/assets/albasha-logo-dark.png"
+                  alt="عالم الباشا للتسوق"
+                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-lg shrink-0 hidden dark:block"
+                />
                 <h3 className="text-base font-black text-zinc-900 dark:text-white">
                   عالم الباشا | ALBASHA WORLD
                 </h3>
               </div>
-              <p className="text-zinc-500 dark:text-zinc-400 text-xs leading-relaxed">
+              <p className="text-zinc-500 dark:text-zinc-400 text-xs leading-relaxed max-w-xs">
                 {settings.footerAbout ||
-                  'منظومة تجارية متكاملة ورائدة في عدن تضم خمسة متاجر متخصصة في الشيشة الملكية، أجهزة الفيب، العطور والعود، التحف والهدايا، ومستلزمات الحيوانات الأليفة.'}
+                  'منظومة تجارية متكاملة ورائدة في عدن تضم خمسة متاجر متخصصة في الشيشة الملكية، أجهزة الفيب، العطور والعود، الزهور والهدايا، ومستلزمات الحيوانات الأليفة.'}
               </p>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-500/10 border border-pink-500/20 text-pink-600 dark:text-pink-400 text-[11px] font-bold">
+              <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-500/10 border border-pink-500/20 text-pink-600 dark:text-pink-400 text-[11px] font-bold">
                 <MapPin className="w-3.5 h-3.5" />
                 <span>المركز الرئيسي: {settings.branchOrigin || 'اليمن - عدن - خور مكسر'}</span>
               </div>
@@ -347,18 +346,22 @@ export const StorefrontHome: React.FC = () => {
 
             <div className="space-y-2">
               <h4 className="text-sm font-black text-zinc-900 dark:text-white mb-3">أقسام عالم الباشا</h4>
-              {stores.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    setSelectedStore(s.id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="block text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 text-xs transition font-semibold"
-                >
-                  {s.nameAr}
-                </button>
-              ))}
+              {stores.map((s) => {
+                const stTheme = getStoreTheme(s.id);
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => {
+                      setSelectedStore(s.id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white text-xs transition font-semibold"
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${stTheme.dotBg}`} />
+                    <span>{s.nameAr}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="space-y-2">
@@ -417,12 +420,13 @@ export const StorefrontHome: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-8 mt-8 border-t border-zinc-200 dark:border-zinc-900 flex flex-col sm:flex-row items-center justify-between text-zinc-500 text-[11px] gap-2">
-            <p>
-              {settings.footerCopyright ||
-                `© ${new Date().getFullYear()} عالم الباشا (ALBASHA WORLD) - فرع عدن خور مكسر. جميع الحقوق محفوظة.`}
+          <div className="pt-8 mt-8 border-t border-zinc-200 dark:border-zinc-900 flex flex-col items-center justify-center text-center text-zinc-500 dark:text-zinc-400 text-xs gap-1.5">
+            <p className="font-bold text-zinc-700 dark:text-zinc-200">
+              كافة الحقوق محفوظة لعالم الباشا ٢٠٢٧
             </p>
-            <p>منصة تجارة وتشغيل موحدة — Royal Pink Edition</p>
+            <p className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+              نظام أوريكس للتجارة الرقمية V 10.1
+            </p>
           </div>
         </div>
       </footer>
