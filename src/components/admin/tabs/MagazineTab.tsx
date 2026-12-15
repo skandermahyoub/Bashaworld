@@ -18,6 +18,7 @@ import {
   Sparkles,
   ShieldAlert,
   Link2,
+  Ruler,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -309,20 +310,35 @@ export const MagazineTab: React.FC = () => {
             </div>
 
             {/* Cover Upload */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-zinc-400 font-bold">صورة الغلاف</label>
-                <label className="px-3 py-1.5 rounded-xl bg-pink-600/20 border border-pink-500/40 text-pink-300 font-bold cursor-pointer flex items-center gap-1.5">
+            <div className="space-y-2.5 p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-zinc-200 font-bold">صورة الغلاف</label>
+                <label className="px-3 py-1.5 rounded-xl bg-pink-600/20 hover:bg-pink-600/30 border border-pink-500/40 text-pink-300 font-bold cursor-pointer flex items-center gap-1.5">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{isUploading ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
-                  <input type="file" accept="image/*" onChange={handleUploadCover} className="hidden" />
+                  <input type="file" accept="image/*" onChange={handleUploadCover} className="hidden" disabled={isUploading} />
                 </label>
               </div>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
+                <Ruler className="w-4 h-4 text-pink-400 shrink-0" />
+                <span>
+                  المقاس المطلوب للتصميم:{' '}
+                  <strong className="text-white font-mono">1200 × 800 بكسل</strong>{' '}
+                  (نسبة أفقية <span className="font-mono">3:2</span>)
+                </span>
+              </div>
               {coverImage && (
-                <div className="h-36 rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950">
+                <div className="aspect-[3/2] max-h-44 w-full rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-900">
                   <img src={coverImage} alt="cover" className="w-full h-full object-cover" />
                 </div>
               )}
+              <input
+                type="text"
+                value={coverImage}
+                onChange={(e) => setCoverImage(e.target.value)}
+                placeholder="أو الصق رابط صورة الغلاف مباشرة..."
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-white font-mono text-left text-[11px]"
+              />
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {PRESET_COVERS.map((url, idx) => (
                   <button

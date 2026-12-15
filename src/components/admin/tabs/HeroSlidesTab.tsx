@@ -17,9 +17,12 @@ import {
   Sparkles,
   Sliders,
   ShieldAlert,
+  Upload,
+  Ruler,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
+import { uploadMediaFile } from '../../../services/mediaService';
 import { HeroSlide, StoreId } from '../../../types';
 
 export const HeroSlidesTab: React.FC = () => {
@@ -38,6 +41,7 @@ export const HeroSlidesTab: React.FC = () => {
   const [targetStoreId, setTargetStoreId] = useState<StoreId | 'all'>('all');
   const [sortOrder, setSortOrder] = useState<number>(1);
   const [isActive, setIsActive] = useState<boolean>(true);
+  const [isUploading, setIsUploading] = useState<boolean>(false);
 
   if (!can('settings.manage')) {
     return (
@@ -72,6 +76,25 @@ export const HeroSlidesTab: React.FC = () => {
     setSortOrder(slide.sortOrder || 1);
     setIsActive(slide.isActive);
     setIsModalOpen(true);
+  };
+
+  const handleUploadSlideImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setIsUploading(true);
+      const res = await uploadMediaFile(file, 'banners');
+      setImage(res.url);
+      showToast({ type: 'success', title: 'تم رفع صورة الشريحة بنجاح' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'تعذر رفع الصورة',
+        message: err instanceof Error ? err.message : 'حاول بصورة أخرى',
+      });
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -323,17 +346,54 @@ export const HeroSlidesTab: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-zinc-400 mb-1">رابط صورة الشريحة *</label>
-                <input
-                  type="text"
-                  required
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  placeholder="/src/assets/images/... أو رابط إنترنت مباشر"
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500 font-mono text-left"
-                />
-                <div className="flex flex-wrap gap-1.5 mt-2">
+              <div className="space-y-2.5 p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-zinc-200 font-bold flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-pink-400" />
+                    <span>صورة الشريحة *</span>
+                  </label>
+                  <label className="px-3 py-1.5 rounded-xl bg-pink-600/20 hover:bg-pink-600/30 border border-pink-500/40 text-pink-300 font-bold cursor-pointer flex items-center gap-1.5 transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isUploading ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadSlideImage}
+                      className="hidden"
+                      disabled={isUploading}
+                    />
+                  </label>
+                </div>
+
+                {/* Designer Image Size Spec */}
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
+                  <Ruler className="w-4 h-4 text-pink-400 shrink-0" />
+                  <span>
+                    المقاس المطلوب للتصميم:{' '}
+                    <strong className="text-white font-mono">1600 × 700 بكسل</strong>{' '}
+                    (نسبة عريضة <span className="font-mono">16:7</span> · يفضّل وضع العناصر المهمة بالمنتصف)
+                  </span>
+                </div>
+
+                {image && (
+                  <div className="aspect-[16/7] w-full rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900">
+                    <img src={image} alt="معاينة الشريحة" className="w-full h-full object-cover object-center" />
+                  </div>
+                )}
+
+                <div>
+                  <span className="block text-[10px] text-zinc-400 mb-1">أو أدخل رابط الصورة مباشرة:</span>
+                  <input
+                    type="text"
+                    required
+                    value={image}
+                    onChange={(e) => setImage(e.target.value)}
+                    placeholder="/src/assets/images/... أو رابط إنترنت مباشر"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500 font-mono text-left"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] text-zinc-400">صور سريعة جاهزة:</span>
                   {[
                     { label: 'شيشة', url: '/src/assets/images/hero_albasha_luxury_1790188129193.jpg' },

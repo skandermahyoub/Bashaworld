@@ -45,7 +45,8 @@ export type AdminTab =
   | 'expenses'
   | 'reports'
   | 'team'
-  | 'settings';
+  | 'settings'
+  | 'guide';
 
 interface Toast {
   id: string;

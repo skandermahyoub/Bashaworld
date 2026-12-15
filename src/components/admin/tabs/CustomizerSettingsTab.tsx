@@ -30,10 +30,14 @@ import {
   Gift,
   Heart,
   ShieldAlert,
+  Upload,
+  Image as ImageIcon,
+  Ruler,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
+import { uploadMediaFile } from '../../../services/mediaService';
 import { Store as StoreType, StoreId } from '../../../types';
 
 export const CustomizerSettingsTab: React.FC = () => {
@@ -54,6 +58,7 @@ export const CustomizerSettingsTab: React.FC = () => {
   const [form, setForm] = useState({ ...settings });
   const [activeSection, setActiveSection] = useState<'identity' | 'announcements' | 'popup' | 'footer' | 'departments' | 'theme' | 'currency'>('identity');
   const [selectedDeptId, setSelectedDeptId] = useState<StoreId>('shisha');
+  const [isUploadingDeptCover, setIsUploadingDeptCover] = useState(false);
   const [deptForm, setDeptForm] = useState<Record<StoreId, StoreType>>(() => {
     const map: any = {};
     stores.forEach((s) => {
@@ -77,6 +82,25 @@ export const CustomizerSettingsTab: React.FC = () => {
     if (target) {
       updateStore(target);
       showToast({ type: 'success', title: `تم حفظ تعديلات قسم "${target.nameAr}" بنجاح` });
+    }
+  };
+
+  const handleUploadDeptCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setIsUploadingDeptCover(true);
+      const res = await uploadMediaFile(file, 'banners');
+      handleDeptChange(selectedDeptId, 'coverImage', res.url);
+      showToast({ type: 'success', title: 'تم رفع صورة غلاف القسم بنجاح' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'تعذر رفع الصورة',
+        message: err instanceof Error ? err.message : 'حاول بصورة أخرى',
+      });
+    } finally {
+      setIsUploadingDeptCover(false);
     }
   };
 
@@ -305,6 +329,13 @@ export const CustomizerSettingsTab: React.FC = () => {
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300">
+            <Ruler className="w-4 h-4 text-pink-400 shrink-0" />
+            <span>
+              مقاس الشعار الرسمي للمصمم: <strong className="text-white font-mono">660 × 660 بكسل</strong> (نسبة 1:1 مربعة · صيغة PNG بخلفية شفافة بنسختين فاتحة وداكنة).
+            </span>
           </div>
         </div>
       )}
@@ -659,16 +690,36 @@ export const CustomizerSettingsTab: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-zinc-400 mb-1">رابط صورة الغلاف / البنر (Cover Image)</label>
-                  <input
-                    type="text"
-                    value={currentDept.coverImage}
-                    onChange={(e) => handleDeptChange(selectedDeptId, 'coverImage', e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-left"
-                  />
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-zinc-200 font-bold flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-pink-400" />
+                      <span>صورة غلاف القسم (Cover Image)</span>
+                    </label>
+                    <label className="px-3 py-1.5 rounded-xl bg-pink-600/20 hover:bg-pink-600/30 border border-pink-500/40 text-pink-300 font-bold cursor-pointer flex items-center gap-1.5 transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{isUploadingDeptCover ? 'جاري الرفع...' : 'رفع صورة من الجهاز'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadDeptCover}
+                        className="hidden"
+                        disabled={isUploadingDeptCover}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300">
+                    <Ruler className="w-4 h-4 text-pink-400 shrink-0" />
+                    <span>
+                      المقاس المطلوب للتصميم:{' '}
+                      <strong className="text-white font-mono">1200 × 900 بكسل</strong>{' '}
+                      (نسبة أفقية <span className="font-mono">4:3</span>)
+                    </span>
+                  </div>
+
                   {currentDept.coverImage && (
-                    <div className="mt-2 h-24 w-full rounded-xl overflow-hidden border border-zinc-800">
+                    <div className="aspect-[4/3] max-h-40 w-full rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
                       <img
                         src={currentDept.coverImage}
                         alt={currentDept.nameAr}
@@ -676,6 +727,14 @@ export const CustomizerSettingsTab: React.FC = () => {
                       />
                     </div>
                   )}
+
+                  <input
+                    type="text"
+                    value={currentDept.coverImage}
+                    onChange={(e) => handleDeptChange(selectedDeptId, 'coverImage', e.target.value)}
+                    placeholder="أو الصق رابط صورة الغلاف مباشرة..."
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-left text-[11px]"
+                  />
                 </div>
               </div>
             );

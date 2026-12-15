@@ -56,6 +56,8 @@ import {
   XCircle,
   ChevronLeft,
   ChevronRight,
+  Menu,
+  HelpCircle,
 } from 'lucide-react';
 import { ProductFormModal } from './ProductFormModal';
 import { HeroSlidesTab } from './tabs/HeroSlidesTab';
@@ -76,6 +78,7 @@ import { BranchesTab } from './tabs/BranchesTab';
 import { OffersTab } from './tabs/OffersTab';
 import { PollsTab } from './tabs/PollsTab';
 import { MagazineTab } from './tabs/MagazineTab';
+import { AdminGuideTab } from './tabs/AdminGuideTab';
 import { useApp, AdminTab } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { Permission, ROLE_DEFINITIONS } from '../../types/auth';
@@ -119,6 +122,7 @@ export const AdminLayout: React.FC = () => {
   const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all'>('all');
   const [productsPage, setProductsPage] = useState<number>(1);
   const [movementsLimit, setMovementsLimit] = useState<number>(25);
+  const [isAdminMenuOpen, setIsAdminMenuOpen] = useState<boolean>(false);
 
   // Load live data from StorageService
   const products = useMemo(() => StorageService.getProducts({ storeId: selectedAdminStore === 'all' ? undefined : selectedAdminStore }), [selectedAdminStore, refreshCounter]);
@@ -197,30 +201,65 @@ export const AdminLayout: React.FC = () => {
   const [adjustQty, setAdjustQty] = useState<number>(5);
   const [adjustReason, setAdjustReason] = useState<string>('تسوية مخزون يدوية');
 
-  // Navigation Tabs Definition
-  const tabs = [
-    { id: 'command_center', label: 'مركز القيادة', icon: LayoutDashboard },
-    { id: 'orders', label: 'الطلبات والمبيعات', icon: ShoppingCart, badge: orders.filter(o => o.status === 'pending').length },
-    { id: 'products', label: 'المنتجات والأسعار', icon: Package },
-    { id: 'inventory', label: 'المخزون والحركات', icon: Boxes, badge: lowStockProducts.length },
-    { id: 'branches', label: 'الفروع والتحويلات', icon: Building2 },
-    { id: 'stock_count', label: 'الجرد والتسوية', icon: ClipboardCheck },
-    { id: 'customers', label: 'العملاء CRM', icon: Users },
-    { id: 'suppliers', label: 'الموردين', icon: Building2 },
-    { id: 'purchasing', label: 'أوامر التوريد PO', icon: Receipt },
-    { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
-    { id: 'delivery', label: 'شحنات التوصيل', icon: Truck },
-    { id: 'shipping', label: 'مناطق ورسوم التوصيل (عدن)', icon: MapPin },
-    { id: 'wallets', label: 'المحافظ الرقمية وحسابات الدفع', icon: Wallet },
-    { id: 'hero_slides', label: 'السلايدر والبنرات', icon: ImageIcon },
-    { id: 'offers', label: 'العروض الإعلانية', icon: Sparkles },
-    { id: 'coupons', label: 'كوبونات الخصم', icon: Tag },
-    { id: 'polls', label: 'استطلاعات الرأي', icon: BarChart3 },
-    { id: 'magazine', label: 'مجلة عالم الباشا', icon: BookOpen },
-    { id: 'expenses', label: 'المصروفات', icon: DollarSign },
-    { id: 'reports', label: 'التقارير المالية', icon: FileBarChart },
-    { id: 'team', label: 'الصلاحيات والتدقيق', icon: ShieldAlert },
-    { id: 'settings', label: 'الهوية وتخصيص المتجر', icon: Settings },
+  // Grouped Main Menu Definition (Organized by Operational Domain)
+  const menuGroups: {
+    id: string;
+    title: string;
+    items: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[];
+  }[] = [
+    {
+      id: 'sales',
+      title: 'الرئيسية والمبيعات',
+      items: [
+        { id: 'command_center', label: 'مركز القيادة', icon: LayoutDashboard },
+        { id: 'orders', label: 'الطلبات والمبيعات', icon: ShoppingCart, badge: orders.filter(o => o.status === 'pending').length },
+        { id: 'delivery', label: 'شحنات التوصيل', icon: Truck },
+        { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
+        { id: 'customers', label: 'العملاء CRM', icon: Users },
+      ],
+    },
+    {
+      id: 'catalog',
+      title: 'الكتالوج والمخزون',
+      items: [
+        { id: 'products', label: 'المنتجات والأسعار', icon: Package },
+        { id: 'inventory', label: 'المخزون والحركات', icon: Boxes, badge: lowStockProducts.length },
+        { id: 'stock_count', label: 'الجرد والتسوية', icon: ClipboardCheck },
+        { id: 'branches', label: 'الفروع والتحويلات', icon: Building2 },
+        { id: 'suppliers', label: 'الموردين', icon: Building2 },
+        { id: 'purchasing', label: 'أوامر التوريد PO', icon: Receipt },
+      ],
+    },
+    {
+      id: 'marketing',
+      title: 'التسويق والمحتوى',
+      items: [
+        { id: 'hero_slides', label: 'السلايدر والبنرات', icon: ImageIcon },
+        { id: 'offers', label: 'العروض الإعلانية', icon: Sparkles },
+        { id: 'coupons', label: 'كوبونات الخصم', icon: Tag },
+        { id: 'polls', label: 'استطلاعات الرأي', icon: BarChart3 },
+        { id: 'magazine', label: 'مجلة عالم الباشا', icon: BookOpen },
+      ],
+    },
+    {
+      id: 'finance',
+      title: 'المالية والتوصيل',
+      items: [
+        { id: 'reports', label: 'التقارير المالية', icon: FileBarChart },
+        { id: 'expenses', label: 'المصروفات', icon: DollarSign },
+        { id: 'wallets', label: 'المحافظ الرقمية والدفع', icon: Wallet },
+        { id: 'shipping', label: 'مناطق التوصيل (عدن)', icon: MapPin },
+      ],
+    },
+    {
+      id: 'system',
+      title: 'الإعدادات والدليل',
+      items: [
+        { id: 'settings', label: 'الهوية وتخصيص المتجر', icon: Settings },
+        { id: 'team', label: 'الصلاحيات والتدقيق', icon: ShieldAlert },
+        { id: 'guide', label: 'دليل الاستخدام والصور', icon: HelpCircle },
+      ],
+    },
   ];
 
   // Map each tab to its required granular permission
@@ -247,11 +286,36 @@ export const AdminLayout: React.FC = () => {
     reports: 'reports.financial',
     team: 'team.view',
     settings: 'settings.manage',
+    guide: 'admin.access',
   }), []);
 
+  const canAccessAdminSection = (tabId: AdminTab) => {
+    if (tabId === 'guide') {
+      return can('admin.access') || can('inventory.view') || can('delivery.view');
+    }
+    return can(tabPermissions[tabId] || 'admin.access');
+  };
+
+  const visibleMenuGroups = useMemo(() => {
+    return menuGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => canAccessAdminSection(item.id)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [orders, lowStockProducts.length, can]);
+
   const visibleTabs = useMemo(() => {
-    return tabs.filter((t) => can(tabPermissions[t.id] || 'admin.access'));
-  }, [tabs, tabPermissions, can]);
+    return visibleMenuGroups.flatMap((g) => g.items);
+  }, [visibleMenuGroups]);
+
+  const activeGroupAndTab = useMemo(() => {
+    for (const g of visibleMenuGroups) {
+      const found = g.items.find((i) => i.id === adminTab);
+      if (found) return { groupTitle: g.title, tabLabel: found.label };
+    }
+    return { groupTitle: 'لوحة التحكم', tabLabel: 'القسم الحالي' };
+  }, [visibleMenuGroups, adminTab]);
 
   // Keep active adminTab strictly within role's visibleTabs (also handles Owner UI preview switch)
   useEffect(() => {
@@ -361,16 +425,16 @@ export const AdminLayout: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100vh-8.5rem)] md:min-h-[calc(100vh-4rem)] bg-zinc-950 text-zinc-100 flex text-right font-sans pb-20 md:pb-0">
-      {/* Sidebar Navigation (Desktop) */}
-      <aside className="w-64 border-l border-zinc-800 bg-zinc-900/90 flex flex-col justify-between shrink-0 hidden md:flex">
-        <div className="p-3 space-y-1 overflow-y-auto">
+      {/* Grouped Sidebar Navigation (Desktop) */}
+      <aside className="w-68 border-l border-zinc-800 bg-zinc-900/95 flex flex-col justify-between shrink-0 hidden md:flex">
+        <div className="p-3 space-y-4 overflow-y-auto">
           {/* Active Store Filter */}
-          <div className="mb-3 px-2">
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">القسم المستهدف:</label>
+          <div className="px-1">
+            <label className="text-[11px] font-bold text-zinc-400 block mb-1.5">المتجر المستهدف:</label>
             <select
               value={selectedAdminStore}
               onChange={(e) => setSelectedAdminStore(e.target.value as StoreId | 'all')}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-2 text-xs text-white font-bold focus:outline-none focus:border-pink-500"
             >
               <option value="all">جميع المتاجر الخمسة (موحد)</option>
               {stores.map((s) => (
@@ -379,35 +443,43 @@ export const AdminLayout: React.FC = () => {
             </select>
           </div>
 
-          <div className="space-y-0.5">
-            {visibleTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = adminTab === tab.id;
-
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setAdminTab(tab.id as AdminTab)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
-                    isActive
-                      ? 'bg-gradient-to-l from-pink-600 to-rose-600 text-white font-extrabold shadow-md shadow-pink-600/20'
-                      : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{tab.label}</span>
-                  </div>
-                  {tab.badge !== undefined && tab.badge > 0 && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                      isActive ? 'bg-black/40 text-white' : 'bg-pink-500/20 text-pink-400'
-                    }`}>
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="space-y-4">
+            {visibleMenuGroups.map((group) => (
+              <div key={group.id} className="space-y-1">
+                <p className="px-2.5 text-[11px] font-black text-pink-400/90 border-b border-zinc-800/80 pb-1">
+                  {group.title}
+                </p>
+                <div className="space-y-0.5 pt-0.5">
+                  {group.items.map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = adminTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setAdminTab(tab.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                          isActive
+                            ? 'bg-pink-600 text-white font-extrabold shadow-md shadow-pink-600/20'
+                            : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{tab.label}</span>
+                        </div>
+                        {tab.badge !== undefined && tab.badge > 0 && (
+                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                            isActive ? 'bg-black/40 text-white' : 'bg-pink-500/20 text-pink-400'
+                          }`}>
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -431,37 +503,112 @@ export const AdminLayout: React.FC = () => {
         </div>
       </aside>
 
+      {/* Mobile Slide-Over Admin Main Menu Drawer */}
+      {isAdminMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex justify-start">
+          <div
+            onClick={() => setIsAdminMenuOpen(false)}
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+          />
+          <aside className="relative z-10 w-[84vw] max-w-xs h-full bg-zinc-900 border-l border-zinc-800 flex flex-col justify-between overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/70">
+              <div>
+                <h2 className="text-sm font-black text-white">القائمة الرئيسية للإدارة</h2>
+                <p className="text-[10px] text-pink-400 font-semibold">اختر القسم المطلوب</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAdminMenuOpen(false)}
+                className="p-2 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              {visibleMenuGroups.map((group) => (
+                <div key={group.id} className="space-y-1">
+                  <p className="px-2.5 text-[11px] font-black text-pink-400 border-b border-zinc-800 pb-1">
+                    {group.title}
+                  </p>
+                  <div className="space-y-1 pt-0.5">
+                    {group.items.map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = adminTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => {
+                            setAdminTab(tab.id);
+                            setIsAdminMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                            isActive
+                              ? 'bg-pink-600 text-white font-extrabold'
+                              : 'text-zinc-300 hover:bg-zinc-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <span>{tab.label}</span>
+                          </div>
+                          {tab.badge !== undefined && tab.badge > 0 && (
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                              isActive ? 'bg-black/40 text-white' : 'bg-pink-500/20 text-pink-400'
+                            }`}>
+                              {tab.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col overflow-y-auto bg-zinc-950">
-        {/* Top Control Bar with Quick Section Dropdown */}
-        <div className="p-3 bg-zinc-900/95 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0 backdrop-blur">
-          <div className="flex items-center gap-2.5 flex-1 min-w-[260px]">
-            <span className="text-xs font-bold text-zinc-400 shrink-0 flex items-center gap-1.5">
-              <Sliders className="w-4 h-4 text-pink-400" />
-              <span className="hidden sm:inline">الانتقال السريع للقسم:</span>
-            </span>
-            <select
-              value={adminTab}
-              onChange={(e) => setAdminTab(e.target.value as AdminTab)}
-              className="flex-1 max-w-md bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-pink-400 font-bold focus:outline-none focus:border-pink-500 shadow-inner cursor-pointer"
+        {/* Clean Top Control Bar with Main Menu Button (Mobile), Breadcrumb, Guide Shortcut & Store Selector */}
+        <div className="p-3 sm:px-6 bg-zinc-900/95 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0 backdrop-blur">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsAdminMenuOpen(true)}
+              className="md:hidden px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
             >
-              {visibleTabs.map((t) => (
-                <option key={t.id} value={t.id} className="bg-zinc-900 text-white font-bold">
-                  {t.label}
-                </option>
-              ))}
-            </select>
+              <Menu className="w-4 h-4" />
+              <span>القائمة الرئيسية</span>
+            </button>
+
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <span className="text-zinc-400 hidden sm:inline truncate">{activeGroupAndTab.groupTitle}</span>
+              <span className="text-zinc-600 hidden sm:inline">/</span>
+              <span className="font-black text-white truncate">{activeGroupAndTab.tabLabel}</span>
+            </div>
           </div>
 
-          {/* Active Store Target Selector */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-400 font-bold hidden sm:inline">القسم المستهدف:</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {adminTab !== 'guide' && (
+              <button
+                type="button"
+                onClick={() => setAdminTab('guide')}
+                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-pink-400 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>دليل الاستخدام</span>
+              </button>
+            )}
+
             <select
               value={selectedAdminStore}
               onChange={(e) => setSelectedAdminStore(e.target.value as StoreId | 'all')}
               className="bg-zinc-800 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-pink-500 font-bold"
             >
-              <option value="all">كافة المتاجر الخمسة (موحد)</option>
+              <option value="all">جميع المتاجر (5)</option>
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>{s.nameAr}</option>
               ))}
@@ -469,35 +616,8 @@ export const AdminLayout: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Horizontal Quick-Tag Bar */}
-        <div className="md:hidden flex items-center gap-1.5 overflow-x-auto p-2 bg-zinc-900/90 border-b border-zinc-800 scrollbar-none shrink-0">
-          {visibleTabs.map((t) => {
-            const Icon = t.icon;
-            const isActive = adminTab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setAdminTab(t.id as AdminTab)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition flex items-center gap-1.5 ${
-                  isActive
-                    ? 'bg-pink-600 text-white font-extrabold shadow'
-                    : 'bg-zinc-800/80 text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
-                {t.badge !== undefined && t.badge > 0 && (
-                  <span className={`px-1 rounded-full text-[10px] ${isActive ? 'bg-black text-white' : 'bg-pink-500/20 text-pink-400'}`}>
-                    {t.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         <div className="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6 flex-1">
-          {!can(tabPermissions[adminTab] || 'admin.access') && (
+          {!canAccessAdminSection(adminTab) && (
             <div className="p-10 rounded-3xl bg-zinc-900 border border-rose-500/30 text-center space-y-3">
               <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
               <h2 className="text-lg font-black text-white">غير مصرح لك بعرض هذا القسم</h2>
@@ -506,7 +626,7 @@ export const AdminLayout: React.FC = () => {
               </p>
             </div>
           )}
-          {can(tabPermissions[adminTab] || 'admin.access') && (
+          {canAccessAdminSection(adminTab) && (
           <>
           {/* 1. COMMAND CENTER DASHBOARD */}
           {adminTab === 'command_center' && (
@@ -1440,6 +1560,9 @@ export const AdminLayout: React.FC = () => {
 
           {/* 14. SETTINGS & CUSTOMIZATION */}
           {adminTab === 'settings' && <CustomizerSettingsTab />}
+
+          {/* 15. ADMIN USER GUIDE & IMAGE SPECS */}
+          {adminTab === 'guide' && <AdminGuideTab />}
           </>
           )}
         </div>
