@@ -15,7 +15,7 @@ export type UserRole =
   | 'inventory_manager'
   | 'delivery';
 
-// 2. Real User Profile stored in Firestore: users/{uid}
+// 2. Real User Profile stored in Supabase: public.profiles (id = auth.uid())
 export interface UserProfile {
   uid: string;
   displayName: string;

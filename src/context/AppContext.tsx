@@ -18,7 +18,7 @@ import {
   AppSettings,
 } from '../types';
 import { StorageService } from '../services/storage';
-import { testFirestoreConnection } from '../services/firebase';
+import { testSupabaseConnection } from '../services/supabase';
 import { useAuth } from './AuthContext';
 
 export type MainView = 'storefront' | 'track' | 'account' | 'wishlist' | 'compare' | 'pos' | 'admin';
@@ -163,7 +163,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
-  const { firebaseUser, userProfile, realRole, isLoading: isAuthLoading, isActive } = useAuth();
+  const { authUser, userProfile, realRole, isLoading: isAuthLoading, isActive } = useAuth();
 
   const initialRoute = React.useMemo(() => parseInitialRoute(), []);
 
@@ -190,7 +190,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRefreshCounter((prev) => prev + 1);
   }, []);
 
-  // Re-open deep-linked product after Firestore catalog finishes syncing
+  // Re-open deep-linked product after Supabase catalog finishes syncing
   useEffect(() => {
     if (initialRoute.productId && !selectedProductForModal) {
       const found = StorageService.getProductById(initialRoute.productId);
@@ -280,10 +280,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isAuthLoading) return;
     const effectiveSyncRole = isActive ? realRole : null;
 
-    testFirestoreConnection().then((connected) => {
+    testSupabaseConnection().then((connected) => {
       setIsCloudConnected(connected);
       if (connected) {
-        StorageService.syncWithFirestore(effectiveSyncRole).then(() => {
+        StorageService.syncWithCloud(effectiveSyncRole).then(() => {
           setRefreshCounter((c) => c + 1);
         });
       }
@@ -296,7 +296,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     return () => unsubscribe();
-  }, [isAuthLoading, isActive, realRole, firebaseUser?.uid]);
+  }, [isAuthLoading, isActive, realRole, authUser?.uid]);
 
   const [settings, setSettings] = useState<AppSettings>(() => StorageService.getSettings());
   const [stores, setStores] = useState<Store[]>(() => StorageService.getStores());
@@ -329,12 +329,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         active: userProfile.active,
         avatar: userProfile.avatar,
       });
-    } else if (firebaseUser) {
+    } else if (authUser) {
       setCurrentUser({
-        id: firebaseUser.uid,
-        name: firebaseUser.displayName || 'مستخدم مسجل',
-        email: firebaseUser.email || '',
-        phone: firebaseUser.phoneNumber || '',
+        id: authUser.uid,
+        name: authUser.displayName || 'مستخدم مسجل',
+        email: authUser.email || '',
+        phone: authUser.phoneNumber || '',
         role: 'Sales',
         active: false,
       });
@@ -348,7 +348,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         active: false,
       });
     }
-  }, [userProfile, firebaseUser]);
+  }, [userProfile, authUser]);
 
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
     try {
@@ -533,7 +533,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast({
         type: 'warning',
         title: 'تبديل المستخدم المحلي معطل أمنياً',
-        message: 'يتم تحديد الهوية والصلاحيات عبر تسجيل الدخول الحقيقي في Firebase Auth فقط.',
+        message: 'يتم تحديد الهوية والصلاحيات عبر تسجيل الدخول الحقيقي في Supabase Auth فقط.',
       });
     },
     [showToast]

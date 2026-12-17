@@ -27,12 +27,12 @@ import { uploadMediaFile } from '../../../services/mediaService';
 import { MagazineArticle, StoreId } from '../../../types';
 
 const PRESET_COVERS = [
-  '/src/assets/images/magazine_editorial_cover_1797243674812.jpg',
-  '/src/assets/images/store_perfume_oud_1790188162019.jpg',
-  '/src/assets/images/store_vape_modern_1790188151910.jpg',
-  '/src/assets/images/store_shisha_luxury_1790188141619.jpg',
-  '/src/assets/images/store_boutique_gifts_1790188172111.jpg',
-  '/src/assets/images/store_pets_luxury_1790188182688.jpg',
+  '/assets/images/magazine_editorial_cover_1797243674812.jpg',
+  '/assets/images/store_perfume_oud_1790188162019.jpg',
+  '/assets/images/store_vape_modern_1790188151910.jpg',
+  '/assets/images/store_shisha_luxury_1790188141619.jpg',
+  '/assets/images/store_boutique_gifts_1790188172111.jpg',
+  '/assets/images/store_pets_luxury_1790188182688.jpg',
 ];
 
 export const MagazineTab: React.FC = () => {

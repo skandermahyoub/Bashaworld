@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  * 
- * ALBASHA WORLD - Real Firebase Staff Accounts & RBAC Management
+ * ALBASHA WORLD - Real Supabase Staff Accounts & RBAC Management
  */
 
 import React, { useState, useEffect } from 'react';
@@ -32,7 +32,7 @@ import { UserProfile, UserRole, ROLE_DEFINITIONS } from '../../../types/auth';
 
 export const TeamTab: React.FC = () => {
   const { stores, refreshData, showToast } = useApp();
-  const { firebaseUser, userProfile, role, realRole, can } = useAuth();
+  const { authUser, userProfile, role, realRole, can } = useAuth();
 
   const [staffUsers, setStaffUsers] = useState<UserProfile[]>([]);
   const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditLog[]>([]);
@@ -52,7 +52,7 @@ export const TeamTab: React.FC = () => {
   const localAuditLogs = StorageService.getAuditLogs().slice(0, 30);
   const auditLogs = cloudAuditLogs.length > 0 ? cloudAuditLogs : localAuditLogs;
 
-  // Load real staff and cloud audit logs from Firestore
+  // Load real staff and cloud audit logs from Supabase
   const loadStaff = async () => {
     if (!can('team.view')) {
       setIsLoadingStaff(false);
@@ -75,7 +75,7 @@ export const TeamTab: React.FC = () => {
         }
       }
     } catch (err) {
-      console.warn('Could not load staff list from Firestore:', err);
+      console.warn('Could not load staff list from Supabase:', err);
     } finally {
       setIsLoadingStaff(false);
     }
@@ -116,7 +116,7 @@ export const TeamTab: React.FC = () => {
       return;
     }
     if (!formName.trim() || !formUid.trim()) {
-      showToast({ type: 'warning', title: 'يرجى إدخال اسم الموظف ومعرف الـ UID من Firebase Auth' });
+      showToast({ type: 'warning', title: 'يرجى إدخال اسم الموظف ومعرف الـ UID من Supabase Auth' });
       return;
     }
 
@@ -153,8 +153,8 @@ export const TeamTab: React.FC = () => {
         await AuthService.createProfileDocument(profileToSave);
       }
 
-      await AuthService.logAuditToFirestore({
-        userName: userProfile?.displayName || firebaseUser?.email || 'Admin',
+      await AuthService.logAuditToCloud({
+        userName: userProfile?.displayName || authUser?.email || 'Admin',
         userRole: realRole || 'admin',
         action: selectedStaff ? 'تحديث صلاحيات موظف' : 'ربط حساب موظف جديد',
         entity: `${formName.trim()} (${formUid.trim()})`,
@@ -167,7 +167,7 @@ export const TeamTab: React.FC = () => {
       setIsModalOpen(false);
       showToast({
         type: 'success',
-        title: selectedStaff ? 'تم تحديث صلاحيات الموظف في Firestore' : 'تم ربط الموظف بقاعدة بيانات Firestore بنجاح',
+        title: selectedStaff ? 'تم تحديث صلاحيات الموظف في Supabase' : 'تم ربط الموظف بقاعدة بيانات Supabase بنجاح',
       });
     } catch (err: unknown) {
       const error = err as Error;
@@ -197,10 +197,10 @@ export const TeamTab: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
             <ShieldAlert className="w-6 h-6 text-pink-400" />
-            <span>فريق العمل والصلاحيات الحقيقية (Real Firebase RBAC)</span>
+            <span>فريق العمل والصلاحيات الحقيقية (Supabase RBAC)</span>
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            إدارة الموظفين الحقيقيين المرتبطين بـ Firebase Authentication ومستندات Firestore (`users/{"{uid}"}`)
+            إدارة الموظفين الحقيقيين المرتبطين بـ Supabase Authentication وجدول الصلاحيات (<code className="font-mono">public.profiles</code>)
           </p>
         </div>
 
@@ -219,20 +219,20 @@ export const TeamTab: React.FC = () => {
       <div className="rounded-3xl bg-zinc-900/90 border border-zinc-800 p-5 space-y-3">
         <div className="flex items-center gap-2 text-pink-400 font-bold text-xs">
           <Info className="w-4 h-4" />
-          <span>بيانات جلسة المصادقة الحالية (Current Firebase Session):</span>
+          <span>بيانات جلسة المصادقة الحالية (Supabase Auth Session):</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-zinc-950 p-3 rounded-2xl border border-zinc-850">
           <div>
             <span className="text-zinc-500 block text-[10px]">البريد الإلكتروني الموثق:</span>
-            <span className="text-white font-mono font-bold truncate block">{firebaseUser?.email || 'غير مسجل'}</span>
+            <span className="text-white font-mono font-bold truncate block">{authUser?.email || 'غير مسجل'}</span>
           </div>
           <div>
             <span className="text-zinc-500 block text-[10px]">معرف المستخدم الحقيقي (UID):</span>
             <div className="flex items-center gap-1.5">
-              <span className="text-pink-400 font-mono text-[11px] truncate">{firebaseUser?.uid || '—'}</span>
-              {firebaseUser?.uid && (
+              <span className="text-pink-400 font-mono text-[11px] truncate">{authUser?.uid || '—'}</span>
+              {authUser?.uid && (
                 <button
-                  onClick={() => handleCopyUid(firebaseUser.uid)}
+                  onClick={() => handleCopyUid(authUser.uid)}
                   className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded"
                   title="نسخ الـ UID"
                 >
@@ -242,9 +242,9 @@ export const TeamTab: React.FC = () => {
             </div>
           </div>
           <div>
-            <span className="text-zinc-500 block text-[10px]">الدور الموثق في Firestore:</span>
+            <span className="text-zinc-500 block text-[10px]">الدور الموثق في Supabase:</span>
             <span className="font-extrabold text-white">
-              {role ? ROLE_DEFINITIONS[role]?.labelAr : 'لا يوجد مستند دور بعد (Unassigned)'}
+              {role ? ROLE_DEFINITIONS[role]?.labelAr : 'لا يوجد سجل دور بعد (Unassigned)'}
             </span>
           </div>
         </div>
@@ -252,7 +252,7 @@ export const TeamTab: React.FC = () => {
         <div className="text-[11px] text-zinc-400 bg-pink-500/5 border border-pink-500/20 p-3 rounded-xl leading-relaxed">
           <span className="font-bold text-pink-400">آلية تحديد المالك الأولي (Owner Bootstrap):</span>
           <p className="mt-1">
-            وفقاً لأعلى معايير الأمان الموصى بها في فايربيس، لا يتم تحديد المالك عبر كود مكشوف بالواجهة؛ بل عبر إضافة المستند الأول في مجموعة <code className="font-mono text-pink-300">users/{"{UID}"}</code> عبر وحدة تحكم Firebase Console بحقل <code className="font-mono text-pink-300">role: "owner"</code> و <code className="font-mono text-pink-300">active: true</code>. بعد ذلك، يستطيع المالك من هذه الشاشة ربط باقي موظفي الشركة (كاشير، مدير، مسؤول مستودع، مندوب) بكل سهولة.
+            تتم حماية الصلاحيات عبر سياسات الأمان (RLS) في PostgreSQL؛ وعند تسجيل بريد المالك المعتمد تلقائياً أو عبر ترقية سجل في جدول <code className="font-mono text-pink-300">public.profiles</code> إلى <code className="font-mono text-pink-300">role = 'owner'</code>، يستطيع المالك من هذه الشاشة ربط باقي موظفي الشركة (كاشير، مدير، مسؤول مستودع، مندوب) بكل سهولة.
           </p>
         </div>
       </div>
@@ -260,7 +260,7 @@ export const TeamTab: React.FC = () => {
       {/* Staff Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {staffUsers.map((u) => {
-          const isCurrent = firebaseUser?.uid === u.uid;
+          const isCurrent = authUser?.uid === u.uid;
           const assignedStore = stores.find((s) => s.id === u.storeId);
           const meta = ROLE_DEFINITIONS[u.role] || ROLE_DEFINITIONS.cashier;
 
@@ -379,7 +379,7 @@ export const TeamTab: React.FC = () => {
             <div className="p-5 border-b border-zinc-800 flex items-center justify-between">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Key className="w-4 h-4 text-pink-400" />
-                <span>{selectedStaff ? 'تعديل صلاحيات الموظف' : 'ربط حساب موظف جديد في Firestore'}</span>
+                <span>{selectedStaff ? 'تعديل صلاحيات الموظف' : 'ربط حساب موظف جديد في Supabase'}</span>
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -392,7 +392,7 @@ export const TeamTab: React.FC = () => {
             <form onSubmit={handleSave} className="p-6 space-y-4 text-right">
               <div>
                 <label className="text-xs font-bold text-zinc-300 block mb-1">
-                  معرف المستخدم في Firebase Auth (UID): <span className="text-rose-500">*</span>
+                  معرف المستخدم في Supabase Auth (UID): <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -400,11 +400,11 @@ export const TeamTab: React.FC = () => {
                   disabled={!!selectedStaff}
                   value={formUid}
                   onChange={(e) => setFormUid(e.target.value)}
-                  placeholder="مثال: qW8eR2tY5uI1oP3..."
+                  placeholder="مثال: 550e8400-e29b-41d4-a716-446655440000"
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500 disabled:opacity-50"
                 />
                 <span className="text-[10px] text-zinc-500 mt-1 block">
-                  يمكن للموظف نسخ الـ UID الخاص به بعد تسجيل الدخول بجوجل، أو نسخه من وحدة تحكم Firebase.
+                  يمكن للموظف نسخ الـ UID الخاص به بعد إنشاء حسابه وتسجيل الدخول، أو نسخه من قسم Authentication في Supabase.
                 </span>
               </div>
 
@@ -503,7 +503,7 @@ export const TeamTab: React.FC = () => {
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold transition shadow-lg shadow-pink-500/10"
                 >
-                  حفظ في Firestore
+                  حفظ في Supabase
                 </button>
               </div>
             </form>

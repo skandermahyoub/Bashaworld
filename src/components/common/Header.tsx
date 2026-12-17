@@ -62,7 +62,7 @@ export const Header: React.FC = () => {
   } = useApp();
 
   const {
-    firebaseUser,
+    authUser,
     userProfile,
     role,
     isAuthenticated,
@@ -103,7 +103,13 @@ export const Header: React.FC = () => {
       await signInWithGoogle();
       setIsDrawerOpen(false);
     } catch (err) {
-      console.error('Sign in error:', err);
+      showToast({
+        type: 'info',
+        title: 'سجّل دخولك عبر البريد الإلكتروني',
+        message: 'يمكنك تسجيل الدخول بالبريد وكلمة المرور من شاشة حسابي أو بوابة الإدارة.',
+      });
+      setIsDrawerOpen(false);
+      setMainView('account');
     }
   };
 
@@ -479,7 +485,7 @@ export const Header: React.FC = () => {
                   </div>
                 )}
 
-                {/* Firebase Identity & Auth Section */}
+                {/* Supabase Identity & Auth Section */}
                 <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
                   {isAuthenticated ? (
                     <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
@@ -487,7 +493,7 @@ export const Header: React.FC = () => {
                         <div className="flex items-center gap-2 min-w-0">
                           <Shield className="w-4 h-4 text-pink-500 shrink-0" />
                           <span className="text-xs font-black text-zinc-900 dark:text-white truncate">
-                            {userProfile?.displayName || firebaseUser?.displayName || 'مستخدم مسجل'}
+                            {userProfile?.displayName || authUser?.displayName || 'مستخدم مسجل'}
                           </span>
                         </div>
                         <span
@@ -502,15 +508,15 @@ export const Header: React.FC = () => {
                       </div>
 
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">
-                        {firebaseUser?.email}
+                        {authUser?.email}
                       </p>
 
-                      {firebaseUser?.uid && (
+                      {authUser?.uid && (
                         <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                          <span className="text-[10px] text-zinc-500 font-mono truncate">UID: {firebaseUser.uid}</span>
+                          <span className="text-[10px] text-zinc-500 font-mono truncate">UID: {authUser.uid}</span>
                           <button
                             onClick={() => {
-                              navigator.clipboard.writeText(firebaseUser.uid);
+                              navigator.clipboard.writeText(authUser.uid);
                               setCopiedUid(true);
                               showToast({ type: 'info', title: 'تم نسخ معرف UID' });
                               setTimeout(() => setCopiedUid(false), 2000);
@@ -579,14 +585,25 @@ export const Header: React.FC = () => {
                       </button>
                     </div>
                   ) : (
-                    <button
-                      onClick={handleSignIn}
-                      disabled={isAuthLoading}
-                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs shadow-lg shadow-pink-600/20 flex items-center justify-center gap-2 transition"
-                    >
-                      <LogIn className="w-4 h-4" />
-                      <span>تسجيل الدخول عبر Google</span>
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          setMainView('admin');
+                        }}
+                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs shadow-lg shadow-pink-600/20 flex items-center justify-center gap-2 transition"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        <span>تسجيل دخول الإدارة / الموظفين</span>
+                      </button>
+                      <button
+                        onClick={handleSignIn}
+                        disabled={isAuthLoading}
+                        className="w-full py-2 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 font-bold text-xs flex items-center justify-center gap-2 transition"
+                      >
+                        <span>الدخول عبر Google</span>
+                      </button>
+                    </div>
                   )}
 
                   {/* PWA Install inside Drawer */}

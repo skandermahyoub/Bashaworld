@@ -1,18 +1,18 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * 
- * ALBASHA WORLD - Dedicated Real Firebase Auth & RBAC Context
+ *
+ * ALBASHA WORLD - Dedicated Supabase Auth & RBAC Context
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { User as FirebaseUser } from 'firebase/auth';
-import { AuthService } from '../services/authService';
+import { AuthService, AuthUser } from '../services/authService';
+import { isSupabaseConfigured } from '../services/supabase';
 import { UserProfile, UserRole, Permission, hasPermission } from '../types/auth';
 
 export interface AuthContextType {
-  // Real Firebase Identity
-  firebaseUser: FirebaseUser | null;
+  // Real Supabase Identity
+  authUser: AuthUser | null;
   userProfile: UserProfile | null;
   role: UserRole | null;
   realRole: UserRole | null;
@@ -21,17 +21,24 @@ export interface AuthContextType {
   isActive: boolean;
   isDisabled: boolean;
   isProfileMissing: boolean;
+  isSupabaseReady: boolean;
   authError: string | null;
 
   // Granular Permission Evaluation
   can: (permission: Permission) => boolean;
 
   // Actions
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    displayName?: string
+  ) => Promise<{ needsEmailConfirmation: boolean }>;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 
-  // Owner-only UI Preview Filter (Visual UI preview ONLY - NEVER grants Firestore permissions)
+  // Owner-only UI Preview Filter (Visual UI preview ONLY - NEVER grants DB permissions)
   canUseUiPreview: boolean;
   previewRole: UserRole | null;
   setPreviewRole: (role: UserRole | null) => void;
@@ -40,20 +47,19 @@ export interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [previewRole, setPreviewRoleState] = useState<UserRole | null>(null);
 
-  // Load profile for authenticated user
-  const loadProfile = useCallback(async (fUser: FirebaseUser) => {
+  const loadProfile = useCallback(async (user: AuthUser) => {
     setAuthError(null);
     try {
-      const profile = await AuthService.getUserProfile(fUser.uid);
+      const profile = await AuthService.getUserProfile(user.uid, user);
       setUserProfile(profile);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'تعذر تحميل ملف الصلاحيات من Firestore';
+      const msg = err instanceof Error ? err.message : 'تعذر تحميل ملف الصلاحيات من Supabase';
       setAuthError(msg);
       setUserProfile(null);
     }
@@ -63,7 +69,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     const unsubscribe = AuthService.subscribeToAuth(
       (user, profile) => {
-        setFirebaseUser(user);
+        setAuthUser(user);
         setUserProfile(profile);
         if (!user || !profile || profile.role !== 'owner' || !profile.active) {
           setPreviewRoleState(null);
@@ -71,7 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
       },
       (error) => {
-        const msg = error instanceof Error ? error.message : 'خطأ في التحقق من جلسة Firebase Auth';
+        const msg = error instanceof Error ? error.message : 'خطأ في التحقق من جلسة Supabase Auth';
         setAuthError(msg);
         setIsLoading(false);
       }
@@ -81,21 +87,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (firebaseUser) {
-      await loadProfile(firebaseUser);
+    if (authUser) {
+      await loadProfile(authUser);
     }
-  }, [firebaseUser, loadProfile]);
+  }, [authUser, loadProfile]);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     setAuthError(null);
     try {
-      const { user, profile } = await AuthService.signInWithGoogle();
-      setFirebaseUser(user);
+      const { user, profile } = await AuthService.signInWithEmail(email, password);
+      setAuthUser(user);
       setUserProfile(profile);
       setPreviewRoleState(null);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول عبر Google';
+      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول';
       setAuthError(msg);
       throw err;
     } finally {
@@ -103,11 +109,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const signUpWithEmail = useCallback(async (email: string, password: string, displayName?: string) => {
+    setIsLoading(true);
+    setAuthError(null);
+    try {
+      const res = await AuthService.signUpWithEmail(email, password, displayName);
+      if (res.user && !res.needsEmailConfirmation) {
+        setAuthUser(res.user);
+        setUserProfile(res.profile);
+      }
+      setPreviewRoleState(null);
+      return { needsEmailConfirmation: res.needsEmailConfirmation };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'فشل إنشاء الحساب';
+      setAuthError(msg);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await AuthService.signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول عبر Google';
+      setAuthError(msg);
+      throw err;
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     setIsLoading(true);
     try {
       await AuthService.signOut();
-      setFirebaseUser(null);
+      setAuthUser(null);
       setUserProfile(null);
       setPreviewRoleState(null);
       setAuthError(null);
@@ -116,13 +153,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const isAuthenticated = !!firebaseUser;
+  const isAuthenticated = !!authUser;
   const realRole: UserRole | null = userProfile?.role || null;
   const isActive = !!userProfile && userProfile.active === true;
   const isDisabled = isAuthenticated && !!userProfile && userProfile.active === false;
   const isProfileMissing = isAuthenticated && !userProfile;
 
-  // UI preview switcher restricted strictly to active authenticated Owner
   const canUseUiPreview = isAuthenticated && isActive && realRole === 'owner';
 
   const setPreviewRole = useCallback(
@@ -136,11 +172,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [canUseUiPreview]
   );
 
-  // Effective role: Owner UI preview applies ONLY when active authenticated Owner explicitly activates it
   const effectiveRole: UserRole | null =
     canUseUiPreview && previewRole ? previewRole : isAuthenticated && isActive ? realRole : null;
 
-  // Unified permission checker
   const can = useCallback(
     (permission: Permission): boolean => {
       if (!isAuthenticated || !isActive || !effectiveRole) {
@@ -154,7 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider
       value={{
-        firebaseUser,
+        authUser,
         userProfile,
         role: effectiveRole,
         realRole,
@@ -163,8 +197,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isActive,
         isDisabled,
         isProfileMissing,
+        isSupabaseReady: isSupabaseConfigured,
         authError,
         can,
+        signInWithEmail,
+        signUpWithEmail,
         signInWithGoogle,
         signOut,
         refreshProfile,

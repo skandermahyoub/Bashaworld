@@ -126,7 +126,7 @@ export const StorefrontHome: React.FC = () => {
           <section className="relative w-full min-h-[210px] sm:min-h-[280px] flex items-center overflow-hidden border-b border-zinc-200 dark:border-zinc-800">
             <div className="absolute inset-0 z-0">
               <img
-                src={activeStoreObj ? activeStoreObj.coverImage : '/src/assets/images/hero_welcome_albasha_1797243673890.jpg'}
+                src={activeStoreObj ? activeStoreObj.coverImage : '/assets/images/hero_welcome_albasha_1797243673890.jpg'}
                 alt={activeStoreObj?.nameAr || 'عالم الباشا'}
                 className="w-full h-full object-cover object-center filter brightness-[0.35] scale-105"
               />

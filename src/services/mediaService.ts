@@ -2,18 +2,16 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * ALBASHA WORLD - Media Compression & Firebase Storage Upload Service
- * Compresses uploads to lightweight WebP/JPEG and stores via Firebase Storage when authorized,
- * with a strictly size-capped (< 95 KB) WebP fallback so Firestore 1MB doc limits are never breached.
+ * ALBASHA WORLD - Media Compression & Supabase Storage Upload Service
+ * Compresses uploads to lightweight WebP/JPEG and stores via Supabase Storage when configured,
+ * with a strictly size-capped (< 95 KB) WebP fallback.
  */
 
-import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { getApp, getApps } from 'firebase/app';
-import { auth } from './firebase';
+import { supabase, isSupabaseConfigured, SUPABASE_MEDIA_BUCKET } from './supabase';
 
 export interface UploadedMediaResult {
   url: string;
-  source: 'firebase_storage' | 'compressed_webp';
+  source: 'supabase_storage' | 'compressed_webp';
   sizeBytes: number;
 }
 
@@ -97,22 +95,36 @@ export async function uploadMediaFile(
     folder === 'receipts' ? 0.68 : 0.78
   );
 
-  // Attempt Firebase Storage upload when authenticated and Storage is available
-  if (auth.currentUser && getApps().length > 0) {
+  // Upload to Supabase Storage when configured
+  if (supabase && isSupabaseConfigured) {
     try {
-      const storage = getStorage(getApp());
       const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
       const storagePath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, blob, { contentType: blob.type });
-      const downloadUrl = await getDownloadURL(storageRef);
-      return {
-        url: downloadUrl,
-        source: 'firebase_storage',
-        sizeBytes,
-      };
+      const { error: uploadError } = await supabase.storage
+        .from(SUPABASE_MEDIA_BUCKET)
+        .upload(storagePath, blob, {
+          contentType: blob.type,
+          cacheControl: '3600',
+          upsert: false,
+        });
+
+      if (!uploadError) {
+        const { data: urlData } = supabase.storage
+          .from(SUPABASE_MEDIA_BUCKET)
+          .getPublicUrl(storagePath);
+
+        if (urlData?.publicUrl) {
+          return {
+            url: urlData.publicUrl,
+            source: 'supabase_storage',
+            sizeBytes,
+          };
+        }
+      } else {
+        console.warn('Supabase Storage upload warning, using compact WebP fallback:', uploadError.message);
+      }
     } catch (storageErr) {
-      console.warn('Firebase Storage fallback to compact WebP data URL:', storageErr);
+      console.warn('Supabase Storage fallback to compact WebP data URL:', storageErr);
     }
   }
 

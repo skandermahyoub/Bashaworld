@@ -17,6 +17,8 @@ import {
   Package,
   Sparkles,
   LogIn,
+  LogOut,
+  Mail,
   LayoutDashboard,
   Store,
 } from 'lucide-react';
@@ -38,7 +40,11 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     showToast,
     setIsCartDrawerOpen,
   } = useApp();
-  const { firebaseUser, isAuthenticated, signInWithGoogle, can, role } = useAuth();
+  const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, signInWithGoogle, signOut, can, role } = useAuth();
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPass, setAccountPass] = useState('');
+  const [isSignUpMode, setIsSignUpMode] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [tab, setTab] = useState<'account' | 'wishlist'>(initialTab);
   const [phoneLookup, setPhoneLookup] = useState<string>(() => {
@@ -239,14 +245,14 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
 
               <div className="p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between text-xs space-y-3 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-zinc-900 dark:text-white">حساب Google</span>
+                  <span className="font-bold text-zinc-900 dark:text-white">حساب الباشا السحابي</span>
                   {isAuthenticated && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">متصل</span>}
                 </div>
                 {isAuthenticated ? (
                   <div className="space-y-2.5 text-zinc-500 dark:text-zinc-400">
                     <div>
-                      <p className="font-bold text-zinc-900 dark:text-zinc-200 truncate">{firebaseUser?.displayName}</p>
-                      <p className="font-mono text-[11px] truncate">{firebaseUser?.email}</p>
+                      <p className="font-bold text-zinc-900 dark:text-zinc-200 truncate">{authUser?.displayName}</p>
+                      <p className="font-mono text-[11px] truncate">{authUser?.email}</p>
                       {role && (
                         <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-500/15 text-pink-600 dark:text-pink-400 text-[10px] font-black">
                           الدور: {role === 'owner' ? 'مالك النظام' : role}
@@ -275,15 +281,90 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                         )}
                       </div>
                     )}
+                    <button
+                      onClick={() => signOut()}
+                      className="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 font-bold text-[11px] flex items-center justify-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>تسجيل الخروج</span>
+                    </button>
                   </div>
                 ) : (
-                  <button
-                    onClick={() => signInWithGoogle().catch(() => {})}
-                    className="w-full py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold flex items-center justify-center gap-2 border border-zinc-200 dark:border-zinc-700"
-                  >
-                    <LogIn className="w-4 h-4 text-pink-600 dark:text-pink-400" />
-                    <span>ربط بحساب Google</span>
-                  </button>
+                  <div className="space-y-2.5">
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!accountEmail.trim() || !accountPass) return;
+                        try {
+                          setAuthBusy(true);
+                          if (isSignUpMode) {
+                            const res = await signUpWithEmail(accountEmail.trim(), accountPass);
+                            showToast({
+                              type: 'success',
+                              title: res.needsEmailConfirmation ? 'تحقق من بريدك لتأكيد الحساب' : 'تم إنشاء الحساب بنجاح',
+                            });
+                          } else {
+                            await signInWithEmail(accountEmail.trim(), accountPass);
+                            showToast({ type: 'success', title: 'تم تسجيل الدخول بنجاح' });
+                          }
+                        } catch (err) {
+                          showToast({
+                            type: 'error',
+                            title: 'تعذر الدخول',
+                            message: err instanceof Error ? err.message : 'تحقق من البيانات',
+                          });
+                        } finally {
+                          setAuthBusy(false);
+                        }
+                      }}
+                      className="space-y-2"
+                    >
+                      <input
+                        type="email"
+                        value={accountEmail}
+                        onChange={(e) => setAccountEmail(e.target.value)}
+                        placeholder="البريد الإلكتروني"
+                        dir="ltr"
+                        className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
+                      />
+                      <input
+                        type="password"
+                        value={accountPass}
+                        onChange={(e) => setAccountPass(e.target.value)}
+                        placeholder="كلمة المرور"
+                        dir="ltr"
+                        className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={authBusy || !isSupabaseReady}
+                        className="w-full py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>{authBusy ? 'جاري التحقق...' : isSignUpMode ? 'إنشاء حساب' : 'دخول بالبريد'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsSignUpMode((v) => !v)}
+                        className="w-full text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold"
+                      >
+                        {isSignUpMode ? 'لديك حساب؟ سجل الدخول' : 'مستخدم جديد؟ أنشئ حساباً'}
+                      </button>
+                    </form>
+                    <button
+                      type="button"
+                      disabled={!isSupabaseReady}
+                      onClick={() =>
+                        signInWithGoogle().catch((e) =>
+                          showToast({ type: 'error', title: 'تعذر الدخول عبر Google', message: e?.message })
+                        )
+                      }
+                      className="w-full py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold flex items-center justify-center gap-2 border border-zinc-200 dark:border-zinc-700 disabled:opacity-50"
+                    >
+                      <LogIn className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+                      <span>الدخول عبر Google</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

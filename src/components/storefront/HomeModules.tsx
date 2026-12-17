@@ -268,7 +268,7 @@ export const OffersSection: React.FC = () => {
           const bgImg =
             offer.bannerImage ||
             storeObj?.coverImage ||
-            '/src/assets/images/hero_offers_royal_1797243674864.jpg';
+            '/assets/images/hero_offers_royal_1797243674864.jpg';
 
           return (
             <div

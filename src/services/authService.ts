@@ -1,47 +1,54 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * 
- * ALBASHA WORLD - Firebase Auth, Staff Profile & Cloud Audit Service
+ *
+ * ALBASHA WORLD - Supabase Auth, Staff Profile & Cloud Audit Service
  */
 
-import {
-  signInWithPopup,
-  GoogleAuthProvider,
-  signOut as firebaseSignOut,
-  onAuthStateChanged,
-  User as FirebaseUser,
-} from 'firebase/auth';
-import {
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  collection,
-  getDocs,
-  query,
-  limit,
-  serverTimestamp,
-  orderBy,
-} from 'firebase/firestore';
-import { auth, db, OperationType, handleFirestoreError } from './firebase';
+import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured } from './supabase';
 import { UserProfile, UserRole } from '../types/auth';
 import { AuditLog } from '../types';
 
-const googleProvider = new GoogleAuthProvider();
-const BOOTSTRAP_OWNER_EMAIL = 'skandermahyoub@gmail.com';
-
-function isVerifiedBootstrapOwner(user: FirebaseUser | null): boolean {
-  return Boolean(
-    user &&
-      user.email &&
-      user.email.toLowerCase() === BOOTSTRAP_OWNER_EMAIL &&
-      user.emailVerified
-  );
+export interface AuthUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  phoneNumber?: string | null;
+  photoURL?: string | null;
+  emailVerified?: boolean;
 }
 
-function buildBootstrapOwnerProfile(user: FirebaseUser): UserProfile {
+const BOOTSTRAP_OWNER_EMAIL = 'skandermahyoub@gmail.com';
+const VALID_ROLES: UserRole[] = ['owner', 'admin', 'cashier', 'inventory_manager', 'delivery'];
+
+export function mapSupabaseUser(user: SupabaseAuthUser | null): AuthUser | null {
+  if (!user) return null;
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const displayName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    (user.email ? user.email.split('@')[0] : 'مستخدم');
+  const photoURL =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+    (typeof meta.picture === 'string' && meta.picture) ||
+    null;
+
+  return {
+    uid: user.id,
+    email: user.email || null,
+    displayName,
+    phoneNumber: user.phone || null,
+    photoURL,
+    emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at || user.app_metadata?.provider === 'google'),
+  };
+}
+
+function isBootstrapOwnerEmail(email: string | null | undefined): boolean {
+  return Boolean(email && email.trim().toLowerCase() === BOOTSTRAP_OWNER_EMAIL);
+}
+
+function buildBootstrapOwnerProfile(user: AuthUser): UserProfile {
   const nowIso = new Date().toISOString();
   return {
     uid: user.uid,
@@ -58,224 +65,322 @@ function buildBootstrapOwnerProfile(user: FirebaseUser): UserProfile {
   };
 }
 
-function toIsoString(val: unknown): string {
-  if (!val) return new Date().toISOString();
-  if (typeof val === 'string') return val;
-  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
-    return (val as { toDate: () => Date }).toDate().toISOString();
+function mapProfileRow(row: Record<string, any>): UserProfile | null {
+  const roleVal = row.role as UserRole | null;
+  if (!roleVal || !VALID_ROLES.includes(roleVal)) {
+    return null;
   }
-  return new Date().toISOString();
+  return {
+    uid: String(row.id),
+    displayName: row.display_name || 'مستخدم',
+    email: row.email || '',
+    role: roleVal,
+    active: row.active ?? true,
+    phone: row.phone || '',
+    avatar: row.avatar || '',
+    storeIds: Array.isArray(row.store_ids) ? row.store_ids : [],
+    storeId: row.store_id || 'all',
+    createdAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
 }
 
 export class AuthService {
   /**
-   * Listen to Firebase Auth state and fetch corresponding Firestore user profile
+   * Listen to Supabase Auth state and load corresponding staff profile from public.profiles
    */
   static subscribeToAuth(
-    onProfileLoaded: (user: FirebaseUser | null, profile: UserProfile | null) => void,
+    onProfileLoaded: (user: AuthUser | null, profile: UserProfile | null) => void,
     onError?: (error: unknown) => void
   ): () => void {
-    return onAuthStateChanged(
-      auth,
-      async (firebaseUser) => {
-        if (!firebaseUser) {
-          onProfileLoaded(null, null);
+    if (!supabase || !isSupabaseConfigured) {
+      onProfileLoaded(null, null);
+      return () => {};
+    }
+
+    let isMounted = true;
+
+    const handleSessionUser = async (rawUser: SupabaseAuthUser | null) => {
+      const mappedUser = mapSupabaseUser(rawUser);
+      if (!mappedUser) {
+        if (isMounted) onProfileLoaded(null, null);
+        return;
+      }
+      try {
+        const profile = await this.getUserProfile(mappedUser.uid, mappedUser);
+        if (isMounted) onProfileLoaded(mappedUser, profile);
+      } catch (err) {
+        console.error('[AuthService] Error fetching profile:', err);
+        if (isBootstrapOwnerEmail(mappedUser.email)) {
+          if (isMounted) onProfileLoaded(mappedUser, buildBootstrapOwnerProfile(mappedUser));
           return;
         }
-
-        try {
-          const profile = await this.getUserProfile(firebaseUser.uid);
-          onProfileLoaded(firebaseUser, profile);
-        } catch (err) {
-          console.error('[AuthService] Error fetching user profile:', err);
-          if (isVerifiedBootstrapOwner(firebaseUser)) {
-            onProfileLoaded(firebaseUser, buildBootstrapOwnerProfile(firebaseUser));
-            return;
-          }
-          if (onError) onError(err);
-          onProfileLoaded(firebaseUser, null);
-        }
-      },
-      (err) => {
-        console.error('[AuthService] Auth listener error:', err);
         if (onError) onError(err);
+        if (isMounted) onProfileLoaded(mappedUser, null);
       }
-    );
+    };
+
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) {
+          if (onError) onError(error);
+          if (isMounted) onProfileLoaded(null, null);
+          return;
+        }
+        handleSessionUser(data.session?.user || null);
+      })
+      .catch((err) => {
+        if (onError) onError(err);
+        if (isMounted) onProfileLoaded(null, null);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      handleSessionUser(session?.user || null);
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }
 
   /**
-   * Retrieve User Profile from Firestore: users/{uid}
-   * Auto-provisions verified owner profile for the primary store owner if missing.
+   * Retrieve User Profile from Supabase: public.profiles
    */
-  static async getUserProfile(uid: string): Promise<UserProfile | null> {
-    const path = `users/${uid}`;
-    const current = auth.currentUser;
-    const isBootstrapOwner = Boolean(current && current.uid === uid && isVerifiedBootstrapOwner(current));
+  static async getUserProfile(uid: string, fallbackAuthUser?: AuthUser | null): Promise<UserProfile | null> {
+    if (!supabase) return null;
 
-    try {
-      const userRef = doc(db, 'users', uid);
-      const snapshot = await getDoc(userRef);
+    let currentUser = fallbackAuthUser || null;
+    if (!currentUser) {
+      const { data: userData } = await supabase.auth.getUser();
+      currentUser = mapSupabaseUser(userData.user);
+    }
+    const isBootstrap = Boolean(currentUser && currentUser.uid === uid && isBootstrapOwnerEmail(currentUser.email));
 
-      if (!snapshot.exists()) {
-        if (isBootstrapOwner && current) {
-          const ownerProfile = buildBootstrapOwnerProfile(current);
-          try {
-            await this.createProfileDocument(ownerProfile);
-          } catch (createErr) {
-            console.warn('[AuthService] Non-blocking owner profile persistence warning:', createErr);
-          }
-          return ownerProfile;
-        }
-        return null;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', uid)
+      .maybeSingle();
+
+    if (error) {
+      if (isBootstrap && currentUser) {
+        return buildBootstrapOwnerProfile(currentUser);
       }
+      throw new Error(error.message);
+    }
 
-      const data = snapshot.data();
-      return {
-        uid: data.uid || uid,
-        displayName: data.displayName || 'مستخدم',
-        email: data.email || '',
-        role: data.role as UserRole,
-        active: data.active ?? true,
-        phone: data.phone,
-        avatar: data.avatar,
-        storeIds: data.storeIds,
-        storeId: data.storeId,
-        createdAt: toIsoString(data.createdAt),
-        updatedAt: toIsoString(data.updatedAt),
-      };
-    } catch (error) {
-      if (isBootstrapOwner && current) {
-        const ownerProfile = buildBootstrapOwnerProfile(current);
-        this.createProfileDocument(ownerProfile).catch(() => {});
+    if (!data || !data.role) {
+      if (isBootstrap && currentUser) {
+        const ownerProfile = buildBootstrapOwnerProfile(currentUser);
+        await this.createProfileDocument(ownerProfile).catch(() => {});
         return ownerProfile;
       }
-      handleFirestoreError(error, OperationType.GET, path);
+      return null;
     }
+
+    return mapProfileRow(data);
   }
 
   /**
-   * Sign in with Google (Client-side popup)
+   * Sign in with Email & Password (Supabase Auth)
    */
-  static async signInWithGoogle(): Promise<{ user: FirebaseUser; profile: UserProfile | null }> {
-    const result = await signInWithPopup(auth, googleProvider);
-    const user = result.user;
+  static async signInWithEmail(
+    email: string,
+    password: string
+  ): Promise<{ user: AuthUser; profile: UserProfile | null }> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const mapped = mapSupabaseUser(data.user);
+    if (!mapped) {
+      throw new Error('تعذر استرجاع بيانات الحساب من Supabase');
+    }
+
     let profile: UserProfile | null = null;
     try {
-      profile = await this.getUserProfile(user.uid);
+      profile = await this.getUserProfile(mapped.uid, mapped);
     } catch (err) {
-      if (isVerifiedBootstrapOwner(user)) {
-        profile = buildBootstrapOwnerProfile(user);
+      if (isBootstrapOwnerEmail(mapped.email)) {
+        profile = buildBootstrapOwnerProfile(mapped);
       } else {
-        // Allow UI to handle missing/denied profile gracefully after auth succeeds
         console.warn('[AuthService] Post-login profile lookup notice:', err);
       }
     }
-    return { user, profile };
+    return { user: mapped, profile };
+  }
+
+  /**
+   * Register new account with Email & Password (Supabase Auth)
+   */
+  static async signUpWithEmail(
+    email: string,
+    password: string,
+    displayName?: string
+  ): Promise<{ user: AuthUser | null; profile: UserProfile | null; needsEmailConfirmation: boolean }> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: {
+          full_name: displayName?.trim() || cleanEmail.split('@')[0],
+        },
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const mapped = mapSupabaseUser(data.user);
+    const needsEmailConfirmation = Boolean(data.user && !data.session);
+    let profile: UserProfile | null = null;
+
+    if (mapped && data.session) {
+      profile = await this.getUserProfile(mapped.uid, mapped).catch(() =>
+        isBootstrapOwnerEmail(mapped.email) ? buildBootstrapOwnerProfile(mapped) : null
+      );
+    }
+
+    return { user: mapped, profile, needsEmailConfirmation };
+  }
+
+  /**
+   * Sign in with Google OAuth via Supabase
+   */
+  static async signInWithGoogle(): Promise<void> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+    }
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
   }
 
   /**
    * Sign out current user
    */
   static async signOut(): Promise<void> {
-    await firebaseSignOut(auth);
+    if (!supabase) return;
+    await supabase.auth.signOut();
   }
 
   /**
-   * Fetch all staff members from Firestore users collection (Owner / Admin only)
+   * Fetch all assigned staff members from Supabase profiles table
    */
   static async getStaffUsers(): Promise<UserProfile[]> {
-    const path = 'users';
-    try {
-      const q = query(collection(db, 'users'), limit(100));
-      const snapshot = await getDocs(q);
-      const profiles: UserProfile[] = [];
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .not('role', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(100);
 
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        if (data.role) {
-          profiles.push({
-            uid: docSnap.id,
-            displayName: data.displayName || 'موظف',
-            email: data.email || '',
-            role: data.role as UserRole,
-            active: data.active ?? true,
-            phone: data.phone,
-            avatar: data.avatar,
-            storeIds: data.storeIds,
-            storeId: data.storeId,
-            createdAt: toIsoString(data.createdAt),
-            updatedAt: toIsoString(data.updatedAt),
-          });
-        }
-      });
-
-      return profiles;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+    if (error) {
+      throw new Error(error.message);
     }
+
+    return (data || [])
+      .map((row) => mapProfileRow(row))
+      .filter((p): p is UserProfile => p !== null);
   }
 
   /**
-   * Update staff role or status in Firestore: users/{uid}
+   * Update staff role or status in Supabase: public.profiles
    */
   static async updateStaffProfile(
     uid: string,
     updates: Partial<Pick<UserProfile, 'displayName' | 'email' | 'phone' | 'role' | 'active' | 'storeId' | 'storeIds' | 'avatar'>>
   ): Promise<void> {
-    const path = `users/${uid}`;
-    try {
-      const userRef = doc(db, 'users', uid);
-      await updateDoc(userRef, {
-        ...updates,
-        updatedAt: new Date().toISOString(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+    if (!supabase) throw new Error('Supabase غير مفعّل');
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.displayName !== undefined) payload.display_name = updates.displayName;
+    if (updates.email !== undefined) payload.email = updates.email;
+    if (updates.phone !== undefined) payload.phone = updates.phone;
+    if (updates.role !== undefined) payload.role = updates.role;
+    if (updates.active !== undefined) payload.active = updates.active;
+    if (updates.storeId !== undefined) payload.store_id = updates.storeId;
+    if (updates.storeIds !== undefined) payload.store_ids = updates.storeIds;
+    if (updates.avatar !== undefined) payload.avatar = updates.avatar;
+
+    const { error } = await supabase.from('profiles').update(payload).eq('id', uid);
+    if (error) {
+      throw new Error(error.message);
     }
   }
 
   /**
-   * Create a new staff user profile document in Firestore: users/{uid}
+   * Upsert a staff user profile in Supabase: public.profiles
    */
   static async createProfileDocument(profile: UserProfile): Promise<void> {
-    const path = `users/${profile.uid}`;
-    try {
-      const userRef = doc(db, 'users', profile.uid);
-      const nowIso = new Date().toISOString();
-      await setDoc(userRef, {
-        uid: profile.uid,
-        displayName: profile.displayName,
-        email: profile.email,
+    if (!supabase) throw new Error('Supabase غير مفعّل');
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase.from('profiles').upsert(
+      {
+        id: profile.uid,
+        display_name: profile.displayName,
+        email: (profile.email || '').toLowerCase(),
         role: profile.role,
         active: profile.active,
         phone: profile.phone || '',
         avatar: profile.avatar || '',
-        storeIds: profile.storeIds || [],
-        storeId: profile.storeId || 'all',
-        createdAt: profile.createdAt || nowIso,
-        updatedAt: nowIso,
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+        store_ids: profile.storeIds || [],
+        store_id: profile.storeId || 'all',
+        created_at: profile.createdAt || nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      throw new Error(error.message);
     }
   }
 
   /**
-   * Delete staff user document in Firestore: users/{uid} (Owner only)
+   * Remove staff role or delete profile row (Owner only)
    */
   static async deleteStaffProfile(uid: string): Promise<void> {
-    const path = `users/${uid}`;
-    try {
-      await deleteDoc(doc(db, 'users', uid));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+    if (!supabase) throw new Error('Supabase غير مفعّل');
+    const { error } = await supabase.from('profiles').delete().eq('id', uid);
+    if (error) {
+      throw new Error(error.message);
     }
   }
 
   /**
-   * Write immutable audit log entry to Firestore: audit_logs/{logId}
+   * Write audit log entry to Supabase: public.audit_logs
    */
-  static async logAuditToFirestore(params: {
+  static async logAuditToCloud(params: {
     userName: string;
     userRole: string;
     action: string;
@@ -283,57 +388,61 @@ export class AuthService {
     oldValue?: string;
     newValue?: string;
   }): Promise<void> {
-    const current = auth.currentUser;
-    if (!current) return;
+    if (!supabase) return;
+    const { data: sessionData } = await supabase.auth.getSession();
+    const actorUid = sessionData.session?.user?.id;
+    if (!actorUid) return;
 
     const now = new Date();
     const id = `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const path = `audit_logs/${id}`;
-    try {
-      await setDoc(doc(db, 'audit_logs', id), {
-        id,
-        actorUid: current.uid,
-        userName: params.userName.slice(0, 120),
-        userRole: params.userRole.slice(0, 40),
-        action: params.action.slice(0, 200),
-        entity: params.entity.slice(0, 160),
-        oldValue: (params.oldValue || '').slice(0, 200),
-        newValue: (params.newValue || '').slice(0, 200),
-        date: now.toISOString().split('T')[0],
-        time: now.toLocaleTimeString('ar-SA'),
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      console.warn('[AuthService] Audit log write warning:', path, error);
+    const payload: AuditLog = {
+      id,
+      userName: params.userName.slice(0, 120),
+      userRole: params.userRole.slice(0, 40),
+      action: params.action.slice(0, 200),
+      entity: params.entity.slice(0, 160),
+      oldValue: (params.oldValue || '').slice(0, 200) || undefined,
+      newValue: (params.newValue || '').slice(0, 200) || undefined,
+      date: now.toISOString().split('T')[0],
+      time: now.toLocaleTimeString('ar-YE'),
+    };
+
+    const { error } = await supabase.from('audit_logs').insert({
+      id,
+      actor_uid: actorUid,
+      data: payload,
+      created_at: now.toISOString(),
+    });
+    if (error) {
+      console.warn('[AuthService] Audit log write warning:', error.message);
     }
   }
 
   /**
-   * Fetch audit logs from Firestore (Owner / Admin only)
+   * Fetch audit logs from Supabase (Owner / Admin only)
    */
   static async getCloudAuditLogs(): Promise<AuditLog[]> {
-    const path = 'audit_logs';
-    try {
-      const q = query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(50));
-      const snap = await getDocs(q);
-      const logs: AuditLog[] = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        logs.push({
-          id: d.id,
-          userName: data.userName || 'نظام',
-          userRole: data.userRole || '',
-          action: data.action || '',
-          entity: data.entity || '',
-          oldValue: data.oldValue || undefined,
-          newValue: data.newValue || undefined,
-          date: data.date || '',
-          time: data.time || '',
-        });
-      });
-      return logs;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('id, data')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      throw new Error(error.message);
     }
+
+    return (data || []).map((row: { id: string; data: any }) => ({
+      id: row.id,
+      userName: row.data?.userName || 'نظام',
+      userRole: row.data?.userRole || '',
+      action: row.data?.action || '',
+      entity: row.data?.entity || '',
+      oldValue: row.data?.oldValue || undefined,
+      newValue: row.data?.newValue || undefined,
+      date: row.data?.date || '',
+      time: row.data?.time || '',
+    }));
   }
 }

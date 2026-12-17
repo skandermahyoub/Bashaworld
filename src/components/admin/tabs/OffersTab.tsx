@@ -25,13 +25,13 @@ import { uploadMediaFile } from '../../../services/mediaService';
 import { Offer, StoreId } from '../../../types';
 
 const PRESET_BANNERS = [
-  '/src/assets/images/hero_offers_royal_1797243674864.jpg',
-  '/src/assets/images/hero_welcome_albasha_1797243673890.jpg',
-  '/src/assets/images/store_perfume_oud_1790188162019.jpg',
-  '/src/assets/images/store_vape_modern_1790188151910.jpg',
-  '/src/assets/images/store_shisha_luxury_1790188141619.jpg',
-  '/src/assets/images/store_boutique_gifts_1790188172111.jpg',
-  '/src/assets/images/store_pets_luxury_1790188182688.jpg',
+  '/assets/images/hero_offers_royal_1797243674864.jpg',
+  '/assets/images/hero_welcome_albasha_1797243673890.jpg',
+  '/assets/images/store_perfume_oud_1790188162019.jpg',
+  '/assets/images/store_vape_modern_1790188151910.jpg',
+  '/assets/images/store_shisha_luxury_1790188141619.jpg',
+  '/assets/images/store_boutique_gifts_1790188172111.jpg',
+  '/assets/images/store_pets_luxury_1790188182688.jpg',
 ];
 
 export const OffersTab: React.FC = () => {

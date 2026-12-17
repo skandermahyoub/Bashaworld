@@ -57,7 +57,7 @@ export const HeroSlidesTab: React.FC = () => {
     setTitle('');
     setSubtitle('');
     setBadge('عرض خاص');
-    setImage('/src/assets/images/hero_albasha_luxury_1790188129193.jpg');
+    setImage('/assets/images/hero_albasha_luxury_1790188129193.jpg');
     setButtonText('تصفح القسم');
     setTargetStoreId('all');
     setSortOrder(slides.length + 1);
@@ -388,7 +388,7 @@ export const HeroSlidesTab: React.FC = () => {
                     required
                     value={image}
                     onChange={(e) => setImage(e.target.value)}
-                    placeholder="/src/assets/images/... أو رابط إنترنت مباشر"
+                    placeholder="/assets/images/... أو رابط إنترنت مباشر"
                     className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500 font-mono text-left"
                   />
                 </div>
@@ -396,11 +396,11 @@ export const HeroSlidesTab: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] text-zinc-400">صور سريعة جاهزة:</span>
                   {[
-                    { label: 'شيشة', url: '/src/assets/images/hero_albasha_luxury_1790188129193.jpg' },
-                    { label: 'فيب', url: '/src/assets/images/store_vape_modern_1790188151910.jpg' },
-                    { label: 'عطور', url: '/src/assets/images/store_perfume_oud_1790188162019.jpg' },
-                    { label: 'بوتيك', url: '/src/assets/images/store_boutique_gifts_1790188172111.jpg' },
-                    { label: 'حيوانات', url: '/src/assets/images/store_pets_luxury_1790188182688.jpg' },
+                    { label: 'شيشة', url: '/assets/images/hero_albasha_luxury_1790188129193.jpg' },
+                    { label: 'فيب', url: '/assets/images/store_vape_modern_1790188151910.jpg' },
+                    { label: 'عطور', url: '/assets/images/store_perfume_oud_1790188162019.jpg' },
+                    { label: 'بوتيك', url: '/assets/images/store_boutique_gifts_1790188172111.jpg' },
+                    { label: 'حيوانات', url: '/assets/images/store_pets_luxury_1790188182688.jpg' },
                   ].map((preset, pIdx) => (
                     <button
                       type="button"
