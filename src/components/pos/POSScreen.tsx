@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { StorageService } from '../../services/storage';
+import { StorageService, generateUniqueId } from '../../services/storage';
 import { Product, StoreId, Customer, Invoice, InvoiceItem, HeldPOSCart } from '../../types';
 
 export const POSScreen: React.FC = () => {
@@ -91,6 +91,7 @@ export const POSScreen: React.FC = () => {
   const [heldCarts, setHeldCarts] = useState<HeldPOSCart[]>(() => StorageService.getHeldCarts());
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => StorageService.getOfflinePOSQueue().length);
+  const [isSubmittingSale, setIsSubmittingSale] = useState<boolean>(false);
 
   // Payment form state
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'split'>('cash');
@@ -272,7 +273,7 @@ export const POSScreen: React.FC = () => {
   const handleHoldCart = () => {
     if (posItems.length === 0) return;
     const held: HeldPOSCart = {
-      id: `hold-${Date.now()}`,
+      id: generateUniqueId('hold'),
       label: selectedCustomer?.name || `فاتورة معلقة #${heldCarts.length + 1}`,
       storeId: selectedPosStore,
       customerId: selectedCustomer?.id,
@@ -330,7 +331,8 @@ export const POSScreen: React.FC = () => {
   };
 
   // Complete Invoice and print (with offline fallback queue)
-  const handleCompleteSale = () => {
+  const handleCompleteSale = async () => {
+    if (isSubmittingSale) return;
     if (!can('orders.create')) {
       showToast({ type: 'error', title: 'غير مصرح لك بإصدار الفواتير' });
       return;
@@ -387,8 +389,9 @@ export const POSScreen: React.FC = () => {
       return;
     }
 
+    setIsSubmittingSale(true);
     try {
-      const invoice = StorageService.createInvoice(payload);
+      const invoice = await StorageService.createInvoiceAsync(payload);
       setLastInvoice(invoice);
       clearPOS();
       setIsPaymentModalOpen(false);
@@ -398,6 +401,8 @@ export const POSScreen: React.FC = () => {
     } catch (err: unknown) {
       const error = err as Error;
       showToast({ type: 'error', title: 'تعذر إتمام الفاتورة', message: error.message });
+    } finally {
+      setIsSubmittingSale(false);
     }
   };
 
@@ -415,7 +420,7 @@ export const POSScreen: React.FC = () => {
 
     try {
       const newC = StorageService.saveCustomer({
-        id: `cust-${Date.now()}`,
+        id: generateUniqueId('cust'),
         name: newCustName.trim(),
         phone: newCustPhone.trim(),
         ordersCount: 0,
@@ -1070,10 +1075,11 @@ export const POSScreen: React.FC = () => {
             {/* Submit Button */}
             <button
               onClick={handleCompleteSale}
-              className="w-full py-3.5 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-sm shadow-xl shadow-pink-500/20 transition flex items-center justify-center gap-2"
+              disabled={isSubmittingSale}
+              className="w-full py-3.5 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-sm shadow-xl shadow-pink-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Printer className="w-4 h-4" />
-              <span>إصدار وطباعة الفاتورة</span>
+              <span>{isSubmittingSale ? 'جارٍ إصدار الفاتورة...' : 'إصدار وطباعة الفاتورة'}</span>
             </button>
           </div>
         </div>

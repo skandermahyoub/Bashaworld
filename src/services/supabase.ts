@@ -7,10 +7,11 @@
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+const supabaseUrl = (import.meta.env?.VITE_SUPABASE_URL || '').trim();
+const supabaseAnonKey = (import.meta.env?.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const SUPABASE_MEDIA_BUCKET = 'albasha-media';
+export const SUPABASE_RECEIPTS_BUCKET = 'albasha-receipts';
 
 export const isSupabaseConfigured: boolean = Boolean(
   supabaseUrl &&

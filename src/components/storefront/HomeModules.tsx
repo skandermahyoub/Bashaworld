@@ -516,6 +516,7 @@ export const PollsSection: React.FC = () => {
   const [votedMap, setVotedMap] = useState<Record<string, string>>(() =>
     StorageService.getUserPollVotes()
   );
+  const [votingPollId, setVotingPollId] = useState<string | null>(null);
 
   const polls = useMemo(
     () => StorageService.getPolls().filter((p) => p.active),
@@ -524,16 +525,30 @@ export const PollsSection: React.FC = () => {
 
   if (polls.length === 0) return null;
 
-  const handleVote = (pollId: string, optionId: string) => {
+  const handleVote = async (pollId: string, optionId: string) => {
+    if (votingPollId === pollId) return;
     if (votedMap[pollId]) {
       showToast({ type: 'info', title: 'تم تسجيل صوتك مسبقاً في هذا الاستطلاع' });
       return;
     }
-    const updated = StorageService.voteInPoll(pollId, optionId);
-    if (updated) {
+    setVotingPollId(pollId);
+    try {
+      const updated = await StorageService.voteInPollAsync(pollId, optionId);
       setVotedMap(StorageService.getUserPollVotes());
-      refreshData();
-      showToast({ type: 'success', title: 'شكراً لمشاركتك! تم احتساب صوتك بنجاح' });
+      if (updated) {
+        refreshData();
+        showToast({ type: 'success', title: 'شكراً لمشاركتك! تم احتساب صوتك بنجاح' });
+      } else {
+        showToast({ type: 'info', title: 'تم تسجيل صوتك مسبقاً في هذا الاستطلاع' });
+      }
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'تعذر تسجيل التصويت',
+        message: err instanceof Error ? err.message : 'حاول مرة أخرى',
+      });
+    } finally {
+      setVotingPollId(null);
     }
   };
 

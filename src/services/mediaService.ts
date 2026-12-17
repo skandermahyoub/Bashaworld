@@ -7,13 +7,20 @@
  * with a strictly size-capped (< 95 KB) WebP fallback.
  */
 
-import { supabase, isSupabaseConfigured, SUPABASE_MEDIA_BUCKET } from './supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  SUPABASE_MEDIA_BUCKET,
+  SUPABASE_RECEIPTS_BUCKET,
+} from './supabase';
 
 export interface UploadedMediaResult {
   url: string;
   source: 'supabase_storage' | 'compressed_webp';
   sizeBytes: number;
 }
+
+const RECEIPT_REF_PREFIX = `receipt-ref://${SUPABASE_RECEIPTS_BUCKET}/`;
 
 async function compressFileToBlobAndDataUrl(
   file: File,
@@ -99,9 +106,15 @@ export async function uploadMediaFile(
   if (supabase && isSupabaseConfigured) {
     try {
       const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
-      const storagePath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().slice(0, 12)
+          : Math.random().toString(36).slice(2, 10);
+      const storagePath = `${folder}/${Date.now()}_${rand}.${ext}`;
+      const targetBucket = folder === 'receipts' ? SUPABASE_RECEIPTS_BUCKET : SUPABASE_MEDIA_BUCKET;
+
       const { error: uploadError } = await supabase.storage
-        .from(SUPABASE_MEDIA_BUCKET)
+        .from(targetBucket)
         .upload(storagePath, blob, {
           contentType: blob.type,
           cacheControl: '3600',
@@ -109,8 +122,16 @@ export async function uploadMediaFile(
         });
 
       if (!uploadError) {
+        if (folder === 'receipts') {
+          return {
+            url: `${RECEIPT_REF_PREFIX}${storagePath}`,
+            source: 'supabase_storage',
+            sizeBytes,
+          };
+        }
+
         const { data: urlData } = supabase.storage
-          .from(SUPABASE_MEDIA_BUCKET)
+          .from(targetBucket)
           .getPublicUrl(storagePath);
 
         if (urlData?.publicUrl) {
@@ -133,4 +154,49 @@ export async function uploadMediaFile(
     source: 'compressed_webp',
     sizeBytes,
   };
+}
+
+export async function resolveReceiptViewUrl(urlOrRef: string | undefined): Promise<string | null> {
+  if (!urlOrRef) return null;
+  const trimmed = urlOrRef.trim();
+  if (!trimmed) return null;
+
+  if (/^data:image\/(webp|jpeg|jpg|png);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  let privatePath: string | null = null;
+  if (trimmed.startsWith(RECEIPT_REF_PREFIX)) {
+    privatePath = trimmed.slice(RECEIPT_REF_PREFIX.length);
+  } else if (trimmed.startsWith('receipts/')) {
+    privatePath = trimmed;
+  } else {
+    const legacyPrivateMarker = `/storage/v1/object/public/${SUPABASE_RECEIPTS_BUCKET}/`;
+    const legacySignedMarker = `/storage/v1/object/sign/${SUPABASE_RECEIPTS_BUCKET}/`;
+    const legacyMediaMarker = `/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/receipts/`;
+    if (trimmed.includes(legacyPrivateMarker)) {
+      privatePath = trimmed.split(legacyPrivateMarker)[1]?.split('?')[0] || null;
+    } else if (trimmed.includes(legacySignedMarker)) {
+      privatePath = trimmed.split(legacySignedMarker)[1]?.split('?')[0] || null;
+    } else if (trimmed.includes(legacyMediaMarker)) {
+      privatePath = `receipts/${trimmed.split(legacyMediaMarker)[1]?.split('?')[0] || ''}`;
+    }
+  }
+
+  if (privatePath && !privatePath.includes('..')) {
+    if (!supabase || !isSupabaseConfigured) return null;
+    const { data, error } = await supabase.storage
+      .from(SUPABASE_RECEIPTS_BUCKET)
+      .createSignedUrl(privatePath, 300);
+    if (error || !data?.signedUrl) {
+      return null;
+    }
+    return data.signedUrl;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
 }

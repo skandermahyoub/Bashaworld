@@ -93,8 +93,11 @@ const KEYS = {
   RESTOCK_ALERTS: 'albasha_restock_alerts_v1',
   POLLS: 'albasha_polls_v1',
   POLL_VOTES: 'albasha_poll_votes_v1',
+  VOTER_TOKEN: 'albasha_voter_token_v1',
   ARTICLES: 'albasha_articles_v1',
   COMPARE: 'albasha_compare_v1',
+  PENDING_SYNC_QUEUE: 'albasha_pending_sync_v1',
+  CLOUD_BOOTSTRAPPED: 'albasha_cloud_bootstrapped_v1',
 };
 
 const INITIAL_BRANCHES: Branch[] = [
@@ -172,58 +175,290 @@ export function sanitizeForCloud(val: any): any {
 
 export const sanitizeForFirestore = sanitizeForCloud;
 
-function mergeCloudDocs<T extends { id: string }>(local: T[], cloud: T[], preferCloud = true): T[] {
+let seqCounter = 0;
+
+export function generateUniqueId(prefix: string): string {
+  seqCounter = (seqCounter + 1) % 100000;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  }
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${seqCounter.toString(36)}-${rand}`;
+}
+
+export function generateDocNumber(prefix: string): string {
+  seqCounter = (seqCounter + 1) % 1296;
+  const d = new Date();
+  const stamp =
+    String(d.getFullYear()).slice(-2) +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    String(d.getDate()).padStart(2, '0') +
+    String(d.getHours()).padStart(2, '0') +
+    String(d.getMinutes()).padStart(2, '0') +
+    String(d.getSeconds()).padStart(2, '0');
+  const seqPart = seqCounter.toString(36).toUpperCase().padStart(2, '0');
+  const randPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase()
+      : Math.random().toString(36).slice(2, 6).toUpperCase().padStart(4, '0');
+  return `${prefix}-${stamp}-${seqPart}${randPart}`;
+}
+
+interface PendingSyncItem {
+  id: string;
+  table: string;
+  op: 'upsert' | 'delete' | 'rpc';
+  rowId?: string;
+  payload?: any;
+  rpcName?: string;
+  createdAt: string;
+}
+
+type SyncWarningListener = (message: string) => void;
+const syncWarningListeners = new Set<SyncWarningListener>();
+
+function emitSyncWarning(message: string): void {
+  console.warn('Cloud sync warning:', message);
+  syncWarningListeners.forEach((cb) => {
+    try {
+      cb(message);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+function getPendingSyncQueue(): PendingSyncItem[] {
+  return getJSON<PendingSyncItem[]>(KEYS.PENDING_SYNC_QUEUE, []);
+}
+
+function savePendingSyncQueue(queue: PendingSyncItem[]): void {
+  setJSON(KEYS.PENDING_SYNC_QUEUE, queue.slice(0, 250));
+}
+
+function enqueuePendingSync(item: Omit<PendingSyncItem, 'id' | 'createdAt'>): void {
+  const queue = getPendingSyncQueue();
+  const filtered = queue.filter((q) => {
+    if (item.op === 'rpc') {
+      return !(q.op === 'rpc' && q.rpcName === item.rpcName && JSON.stringify(q.payload) === JSON.stringify(item.payload));
+    }
+    if (item.rowId) {
+      return !(q.table === item.table && q.rowId === item.rowId);
+    }
+    return true;
+  });
+  filtered.push({
+    ...item,
+    id: generateUniqueId('sync'),
+    createdAt: new Date().toISOString(),
+  });
+  savePendingSyncQueue(filtered);
+}
+
+function getPendingIdsForTable(table: string): Set<string> {
+  const ids = new Set<string>();
+  for (const item of getPendingSyncQueue()) {
+    if (item.table === table && item.rowId) {
+      ids.add(item.rowId);
+    }
+  }
+  return ids;
+}
+
+function getPendingDeletesForTable(table: string): Set<string> {
+  const ids = new Set<string>();
+  for (const item of getPendingSyncQueue()) {
+    if (item.table === table && item.op === 'delete' && item.rowId) {
+      ids.add(item.rowId);
+    }
+  }
+  return ids;
+}
+
+function getDocTimestamp(doc: any): number {
+  if (!doc || typeof doc !== 'object') return 0;
+  const raw = doc.updatedAt || doc.completedAt || doc.receivedAt || doc.createdAt || doc.date;
+  if (!raw) return 0;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function mergeCloudDocs<T extends { id: string }>(
+  local: T[],
+  cloud: T[],
+  pendingIds?: Set<string>,
+  pendingDeleteIds?: Set<string>
+): T[] {
   const map = new Map<string, T>();
-  if (preferCloud) {
-    for (const item of local) map.set(item.id, item);
-    for (const item of cloud) map.set(item.id, item);
-  } else {
-    for (const item of cloud) map.set(item.id, item);
-    for (const item of local) if (!map.has(item.id)) map.set(item.id, item);
+  for (const item of cloud) {
+    if (!pendingDeleteIds?.has(item.id)) {
+      map.set(item.id, item);
+    }
+  }
+  for (const localItem of local) {
+    if (pendingDeleteIds?.has(localItem.id)) continue;
+    const cloudItem = map.get(localItem.id);
+    if (!cloudItem) {
+      if (pendingIds?.has(localItem.id)) {
+        map.set(localItem.id, localItem);
+      }
+      continue;
+    }
+    if (pendingIds?.has(localItem.id) || getDocTimestamp(localItem) > getDocTimestamp(cloudItem)) {
+      map.set(localItem.id, localItem);
+    }
   }
   return Array.from(map.values());
 }
 
 async function withAuthenticatedCloud(
-  fn: (client: NonNullable<typeof supabase>, uid: string) => Promise<void>
-): Promise<void> {
-  if (!supabase || !isSupabaseConfigured) return;
+  fn: (client: NonNullable<typeof supabase>, uid: string) => Promise<void>,
+  fallbackQueue?: Omit<PendingSyncItem, 'id' | 'createdAt'>
+): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
   try {
     const { data } = await supabase.auth.getSession();
     const uid = data.session?.user?.id;
-    if (!uid) return;
+    if (!uid) return false;
     await fn(supabase, uid);
+    return true;
   } catch (e) {
-    console.warn('Cloud sync notice:', e);
+    if (fallbackQueue) {
+      enqueuePendingSync(fallbackQueue);
+    }
+    const msg = e instanceof Error ? e.message : 'تعذر مزامنة التغييرات مع الخادم؛ تم حفظها لإعادة المحاولة';
+    emitSyncWarning(msg);
+    return false;
   }
 }
 
-async function withPublicCloud(fn: (client: NonNullable<typeof supabase>) => Promise<void>): Promise<void> {
-  if (!supabase || !isSupabaseConfigured) return;
-  try {
-    await fn(supabase);
-  } catch (e) {
-    console.warn('Cloud sync notice:', e);
+async function checkSupabaseResult<T>(
+  promise: PromiseLike<{ data?: T; error: { message: string } | null }>,
+  contextLabel: string
+): Promise<T | undefined> {
+  const { data, error } = await promise;
+  if (error) {
+    throw new Error(`${contextLabel}: ${error.message}`);
   }
+  return data;
 }
 
-async function cloudFetchDataList<T>(table: string, limitCount = 250): Promise<T[]> {
-  if (!supabase || !isSupabaseConfigured) return [];
+async function cloudFetchDataList<T>(table: string, limitCount = 250): Promise<{ ok: boolean; items: T[] }> {
+  if (!supabase || !isSupabaseConfigured) return { ok: false, items: [] };
   try {
     const { data, error } = await supabase.from(table).select('data').limit(limitCount);
     if (error) {
       console.warn(`Supabase fetch warning (${table}):`, error.message);
-      return [];
+      return { ok: false, items: [] };
     }
-    return (data || []).map((r: { data: T }) => r.data).filter(Boolean);
+    return {
+      ok: true,
+      items: (data || []).map((r: { data: T }) => r.data).filter(Boolean),
+    };
   } catch (e) {
     console.warn(`Supabase fetch error (${table}):`, e);
-    return [];
+    return { ok: false, items: [] };
   }
 }
 
 export class StorageService {
   private static isSyncingWithCloud = false;
+
+  static subscribeSyncWarnings(listener: SyncWarningListener): () => void {
+    syncWarningListeners.add(listener);
+    return () => syncWarningListeners.delete(listener);
+  }
+
+  static getPendingSyncCount(): number {
+    return getPendingSyncQueue().length;
+  }
+
+  static async flushPendingSyncQueue(): Promise<number> {
+    if (!supabase || !isSupabaseConfigured || !navigator.onLine) return 0;
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.user) return 0;
+
+    const queue = getPendingSyncQueue();
+    if (queue.length === 0) return 0;
+
+    let flushed = 0;
+    const remaining: PendingSyncItem[] = [];
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      try {
+        if (item.op === 'upsert') {
+          await checkSupabaseResult(
+            supabase.from(item.table).upsert(item.payload),
+            `Pending upsert (${item.table})`
+          );
+        } else if (item.op === 'delete' && item.rowId) {
+          await checkSupabaseResult(
+            supabase.from(item.table).delete().eq('id', item.rowId),
+            `Pending delete (${item.table})`
+          );
+        } else if (item.op === 'rpc' && item.rpcName) {
+          await checkSupabaseResult(
+            supabase.rpc(item.rpcName, item.payload),
+            `Pending RPC (${item.rpcName})`
+          );
+        }
+        flushed++;
+      } catch (err) {
+        console.warn('Pending sync item deferred:', item.table, item.op, err);
+        remaining.push(item);
+      }
+    }
+    savePendingSyncQueue(remaining);
+    return flushed;
+  }
+
+  static clearSensitiveStaffData(): void {
+    const sensitiveKeys = [
+      KEYS.ORDERS,
+      KEYS.INVOICES,
+      KEYS.CUSTOMERS,
+      KEYS.SHIFTS,
+      KEYS.ACTIVE_SHIFT_ID,
+      KEYS.AUDIT_LOGS,
+      KEYS.SUPPLIERS,
+      KEYS.PURCHASE_ORDERS,
+      KEYS.EXPENSES,
+      KEYS.RETURNS,
+      KEYS.DELIVERIES,
+      KEYS.INVENTORY_MOVEMENTS,
+      KEYS.STOCK_COUNTS,
+      KEYS.STOCK_TRANSFERS,
+      KEYS.OFFLINE_POS_QUEUE,
+      KEYS.HELD_CARTS,
+      KEYS.COUPONS,
+      KEYS.PROCESSED_OPS,
+      KEYS.PENDING_SYNC_QUEUE,
+      'albasha_customer_phone_v1',
+    ];
+    for (const key of sensitiveKeys) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setJSON(KEYS.ORDERS, []);
+    setJSON(KEYS.INVOICES, []);
+    setJSON(KEYS.CUSTOMERS, []);
+    setJSON(KEYS.SHIFTS, []);
+    setJSON(KEYS.AUDIT_LOGS, []);
+    setJSON(KEYS.SUPPLIERS, []);
+    setJSON(KEYS.PURCHASE_ORDERS, []);
+    setJSON(KEYS.EXPENSES, []);
+    setJSON(KEYS.RETURNS, []);
+    setJSON(KEYS.DELIVERIES, []);
+    setJSON(KEYS.INVENTORY_MOVEMENTS, []);
+    setJSON(KEYS.STOCK_COUNTS, []);
+    setJSON(KEYS.STOCK_TRANSFERS, []);
+    setJSON(KEYS.OFFLINE_POS_QUEUE, []);
+    setJSON(KEYS.HELD_CARTS, []);
+    setJSON(KEYS.COUPONS, []);
+  }
 
   // ==========================================================
   // Supabase Cloud Sync Engine (All Operational Tables)
@@ -240,38 +475,73 @@ export class StorageService {
         realRole === 'owner' || realRole === 'admin' || realRole === 'inventory_manager' || realRole === 'cashier';
       const canReadAdminOps = realRole === 'owner' || realRole === 'admin';
 
-      // 1. Global Settings (app_settings/global)
+      // Flush queued offline staff edits before pulling cloud snapshots
+      if (realRole) {
+        await this.flushPendingSyncQueue();
+      }
+
+      // 1. Global Settings (app_settings/global) & first-time bootstrap detection
+      let isCloudBootstrapped = getJSON<boolean>(KEYS.CLOUD_BOOTSTRAPPED, false);
+      let isFreshDatabase = false;
       try {
-        const { data: settingsRow } = await supabase
+        const { data: settingsRow, error: settingsErr } = await supabase
           .from('app_settings')
           .select('data')
           .eq('id', 'global')
           .maybeSingle();
-        if (settingsRow?.data) {
-          setJSON(KEYS.SETTINGS, { ...this.getSettings(), ...(settingsRow.data as AppSettings) });
-        } else if (canManageCatalog) {
-          await supabase.from('app_settings').upsert({
-            id: 'global',
-            data: sanitizeForCloud({ ...this.getSettings(), updatedAt: new Date().toISOString() }),
-            updated_at: new Date().toISOString(),
-          });
+
+        if (!settingsErr && settingsRow?.data) {
+          isCloudBootstrapped = true;
+          setJSON(KEYS.CLOUD_BOOTSTRAPPED, true);
+          const pendingSettings = getPendingIdsForTable('app_settings').has('global');
+          if (!pendingSettings) {
+            setJSON(KEYS.SETTINGS, { ...this.getSettings(), ...(settingsRow.data as AppSettings) });
+          }
+        } else if (!settingsErr && !settingsRow) {
+          isFreshDatabase = !isCloudBootstrapped;
+          if (canManageCatalog && isFreshDatabase) {
+            await checkSupabaseResult(
+              supabase.from('app_settings').upsert({
+                id: 'global',
+                data: sanitizeForCloud({ ...this.getSettings(), updatedAt: new Date().toISOString() }),
+                updated_at: new Date().toISOString(),
+              }),
+              'Bootstrap settings'
+            );
+            setJSON(KEYS.CLOUD_BOOTSTRAPPED, true);
+            isCloudBootstrapped = true;
+          }
         }
       } catch (e) {
         console.warn('Settings cloud sync notice:', e);
       }
 
+      const allowInitialSeed = canManageCatalog && isFreshDatabase;
+
       // 1B. Stores
       try {
-        const cloudStores = await cloudFetchDataList<Store>('stores', 20);
-        if (cloudStores.length > 0) {
-          setJSON(KEYS.STORES, mergeCloudDocs(this.getStores(), cloudStores));
-        } else if (canManageCatalog) {
-          const rows = this.getStores().map((s) => ({
-            id: s.id,
-            data: sanitizeForCloud(s),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('stores').upsert(rows);
+        const storesRes = await cloudFetchDataList<Store>('stores', 20);
+        if (storesRes.ok) {
+          if (storesRes.items.length > 0) {
+            setJSON(
+              KEYS.STORES,
+              mergeCloudDocs(
+                this.getStores(),
+                storesRes.items,
+                getPendingIdsForTable('stores'),
+                getPendingDeletesForTable('stores')
+              )
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getStores().map((s) => ({
+              id: s.id,
+              data: sanitizeForCloud(s),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('stores').upsert(rows), 'Seed stores');
+            }
+          }
         }
       } catch (e) {
         console.warn('Stores cloud sync notice:', e);
@@ -279,54 +549,86 @@ export class StorageService {
 
       // 2. Public Products Catalog
       try {
-        const cloudProds = await cloudFetchDataList<Product>('products', 250);
-        if (cloudProds.length > 0) {
-          setJSON(KEYS.PRODUCTS, cloudProds);
-        } else if (canManageCatalog) {
-          const rows = this.getProducts().map((p) => ({
-            id: p.id,
-            store_id: p.storeId,
-            status: p.status || 'active',
-            stock: p.stock ?? 0,
-            data: sanitizeForCloud(p),
-            updated_at: p.updatedAt || new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('products').upsert(rows);
+        const prodsRes = await cloudFetchDataList<Product>('products', 250);
+        if (prodsRes.ok) {
+          const pendingProdIds = getPendingIdsForTable('products');
+          const pendingProdDeletes = getPendingDeletesForTable('products');
+          if (prodsRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.PRODUCTS,
+              mergeCloudDocs(this.getProducts(), prodsRes.items, pendingProdIds, pendingProdDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getProducts().map((p) => ({
+              id: p.id,
+              store_id: p.storeId,
+              status: p.status || 'active',
+              stock: p.stock ?? 0,
+              data: sanitizeForCloud(p),
+              updated_at: p.updatedAt || new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('products').upsert(rows), 'Seed products');
+            }
+          }
         }
       } catch (e) {
         console.warn('Products cloud sync notice:', e);
       }
 
-      // 3. Public Coupons & Offers
-      try {
-        const cloudCoupons = await cloudFetchDataList<Coupon>('coupons', 100);
-        if (cloudCoupons.length > 0) {
-          setJSON(KEYS.COUPONS, cloudCoupons);
-        } else if (canManageCatalog) {
-          const rows = this.getCoupons().map((c) => ({
-            id: c.id,
-            active: c.active ?? true,
-            data: sanitizeForCloud(c),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('coupons').upsert(rows);
+      // 3. Coupons (Staff-only direct read; guests use validate_coupon_public RPC)
+      if (canManageCatalog) {
+        try {
+          const couponsRes = await cloudFetchDataList<Coupon>('coupons', 100);
+          if (couponsRes.ok) {
+            const pendingIds = getPendingIdsForTable('coupons');
+            const pendingDeletes = getPendingDeletesForTable('coupons');
+            if (couponsRes.items.length > 0 || isCloudBootstrapped) {
+              setJSON(
+                KEYS.COUPONS,
+                mergeCloudDocs(this.getCoupons(), couponsRes.items, pendingIds, pendingDeletes)
+              );
+            } else if (allowInitialSeed) {
+              const seedCoupons = INITIAL_COUPONS;
+              setJSON(KEYS.COUPONS, seedCoupons);
+              const rows = seedCoupons.map((c) => ({
+                id: c.id,
+                active: c.active ?? true,
+                data: sanitizeForCloud(c),
+                updated_at: new Date().toISOString(),
+              }));
+              if (rows.length > 0) {
+                await checkSupabaseResult(supabase.from('coupons').upsert(rows), 'Seed coupons');
+              }
+            }
+          }
+        } catch (e) {
+          console.warn('Coupons cloud sync notice:', e);
         }
-      } catch (e) {
-        console.warn('Coupons cloud sync notice:', e);
       }
 
+      // 3A. Public Offers
       try {
-        const cloudOffers = await cloudFetchDataList<Offer>('offers', 50);
-        if (cloudOffers.length > 0) {
-          setJSON(KEYS.OFFERS, cloudOffers);
-        } else if (canManageCatalog) {
-          const rows = this.getOffers().map((o) => ({
-            id: o.id,
-            active: o.active ?? true,
-            data: sanitizeForCloud(o),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('offers').upsert(rows);
+        const offersRes = await cloudFetchDataList<Offer>('offers', 50);
+        if (offersRes.ok) {
+          const pendingIds = getPendingIdsForTable('offers');
+          const pendingDeletes = getPendingDeletesForTable('offers');
+          if (offersRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.OFFERS,
+              mergeCloudDocs(this.getOffers(), offersRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getOffers().map((o) => ({
+              id: o.id,
+              active: o.active ?? true,
+              data: sanitizeForCloud(o),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('offers').upsert(rows), 'Seed offers');
+            }
+          }
         }
       } catch (e) {
         console.warn('Offers cloud sync notice:', e);
@@ -334,34 +636,52 @@ export class StorageService {
 
       // 3B. Public Polls & Magazine Articles
       try {
-        const cloudPolls = await cloudFetchDataList<Poll>('polls', 30);
-        if (cloudPolls.length > 0) {
-          setJSON(KEYS.POLLS, cloudPolls);
-        } else if (canManageCatalog) {
-          const rows = this.getPolls().map((p) => ({
-            id: p.id,
-            active: p.active ?? true,
-            data: sanitizeForCloud(p),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('polls').upsert(rows);
+        const pollsRes = await cloudFetchDataList<Poll>('polls', 30);
+        if (pollsRes.ok) {
+          const pendingIds = getPendingIdsForTable('polls');
+          const pendingDeletes = getPendingDeletesForTable('polls');
+          if (pollsRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.POLLS,
+              mergeCloudDocs(this.getPolls(), pollsRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getPolls().map((p) => ({
+              id: p.id,
+              active: p.active ?? true,
+              data: sanitizeForCloud(p),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('polls').upsert(rows), 'Seed polls');
+            }
+          }
         }
       } catch (e) {
         console.warn('Polls cloud sync notice:', e);
       }
 
       try {
-        const cloudArticles = await cloudFetchDataList<MagazineArticle>('articles', 50);
-        if (cloudArticles.length > 0) {
-          setJSON(KEYS.ARTICLES, cloudArticles);
-        } else if (canManageCatalog) {
-          const rows = this.getArticles().map((a) => ({
-            id: a.id,
-            active: a.active ?? true,
-            data: sanitizeForCloud(a),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('articles').upsert(rows);
+        const articlesRes = await cloudFetchDataList<MagazineArticle>('articles', 50);
+        if (articlesRes.ok) {
+          const pendingIds = getPendingIdsForTable('articles');
+          const pendingDeletes = getPendingDeletesForTable('articles');
+          if (articlesRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.ARTICLES,
+              mergeCloudDocs(this.getArticles(), articlesRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getArticles().map((a) => ({
+              id: a.id,
+              active: a.active ?? true,
+              data: sanitizeForCloud(a),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('articles').upsert(rows), 'Seed articles');
+            }
+          }
         }
       } catch (e) {
         console.warn('Articles cloud sync notice:', e);
@@ -369,9 +689,13 @@ export class StorageService {
 
       // 4. Public Product Reviews
       try {
-        const cloudReviews = await cloudFetchDataList<ProductReview>('reviews', 250);
-        if (cloudReviews.length > 0) {
-          setJSON(KEYS.REVIEWS, mergeCloudDocs(this.getAllReviews(), cloudReviews));
+        const reviewsRes = await cloudFetchDataList<ProductReview>('reviews', 250);
+        if (reviewsRes.ok) {
+          const sanitizedCloud = reviewsRes.items.map((r) => ({ ...r, customerPhone: undefined }));
+          setJSON(
+            KEYS.REVIEWS,
+            mergeCloudDocs(this.getAllReviews(), sanitizedCloud, getPendingIdsForTable('reviews'))
+          );
         }
       } catch (e) {
         console.warn('Reviews cloud sync notice:', e);
@@ -379,122 +703,203 @@ export class StorageService {
 
       // 5. Orders & Deliveries (Owner, Admin, Cashier, Delivery)
       if (canReadOrders) {
-        const cloudOrders = await cloudFetchDataList<Order>('orders', 200);
-        if (cloudOrders.length > 0) {
-          setJSON(KEYS.ORDERS, mergeCloudDocs(this.getOrders(), cloudOrders));
+        const ordersRes = await cloudFetchDataList<Order>('orders', 200);
+        if (ordersRes.ok) {
+          setJSON(
+            KEYS.ORDERS,
+            mergeCloudDocs(
+              this.getOrders(),
+              ordersRes.items,
+              getPendingIdsForTable('orders'),
+              getPendingDeletesForTable('orders')
+            )
+          );
         }
 
-        const cloudDeliveries = await cloudFetchDataList<DeliveryRecord>('deliveries', 200);
-        if (cloudDeliveries.length > 0) {
-          setJSON(KEYS.DELIVERIES, mergeCloudDocs(this.getDeliveries(), cloudDeliveries));
+        const deliveriesRes = await cloudFetchDataList<DeliveryRecord>('deliveries', 200);
+        if (deliveriesRes.ok) {
+          setJSON(
+            KEYS.DELIVERIES,
+            mergeCloudDocs(
+              this.getDeliveries(),
+              deliveriesRes.items,
+              getPendingIdsForTable('deliveries'),
+              getPendingDeletesForTable('deliveries')
+            )
+          );
         }
       }
 
       // 6. POS Invoices, Customers & Shifts (Owner, Admin, Cashier)
       if (canReadPosData) {
-        const cloudInvs = await cloudFetchDataList<Invoice>('invoices', 200);
-        if (cloudInvs.length > 0) {
-          setJSON(KEYS.INVOICES, mergeCloudDocs(this.getInvoices(), cloudInvs));
+        const invsRes = await cloudFetchDataList<Invoice>('invoices', 200);
+        if (invsRes.ok) {
+          setJSON(
+            KEYS.INVOICES,
+            mergeCloudDocs(this.getInvoices(), invsRes.items, getPendingIdsForTable('invoices'))
+          );
         }
 
-        const cloudCusts = await cloudFetchDataList<Customer>('customers', 250);
-        if (cloudCusts.length > 0) {
-          setJSON(KEYS.CUSTOMERS, mergeCloudDocs(this.getCustomers(), cloudCusts));
-        } else if (canManageCatalog) {
-          const rows = this.getCustomers().map((c) => ({
-            id: c.id,
-            phone: c.phone || '',
-            data: sanitizeForCloud(c),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('customers').upsert(rows);
+        const custsRes = await cloudFetchDataList<Customer>('customers', 250);
+        if (custsRes.ok) {
+          const pendingIds = getPendingIdsForTable('customers');
+          const pendingDeletes = getPendingDeletesForTable('customers');
+          if (custsRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.CUSTOMERS,
+              mergeCloudDocs(this.getCustomers(), custsRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            setJSON(KEYS.CUSTOMERS, INITIAL_CUSTOMERS);
+            const rows = INITIAL_CUSTOMERS.map((c) => ({
+              id: c.id,
+              phone: c.phone || '',
+              data: sanitizeForCloud(c),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('customers').upsert(rows), 'Seed customers');
+            }
+          }
         }
 
-        const cloudShifts = await cloudFetchDataList<CashierShift>('shifts', 100);
-        if (cloudShifts.length > 0) {
-          setJSON(KEYS.SHIFTS, mergeCloudDocs(this.getShifts(), cloudShifts));
+        const shiftsRes = await cloudFetchDataList<CashierShift>('shifts', 100);
+        if (shiftsRes.ok) {
+          setJSON(
+            KEYS.SHIFTS,
+            mergeCloudDocs(this.getShifts(), shiftsRes.items, getPendingIdsForTable('shifts'))
+          );
         }
       }
 
       // 7. Inventory Movements, Branches, Stock Counts & Transfers
       if (canReadInventory) {
-        const cloudMovs = await cloudFetchDataList<InventoryMovement>('inventory_movements', 250);
-        if (cloudMovs.length > 0) {
-          setJSON(KEYS.INVENTORY_MOVEMENTS, mergeCloudDocs(this.getInventoryMovements(), cloudMovs));
+        const movsRes = await cloudFetchDataList<InventoryMovement>('inventory_movements', 250);
+        if (movsRes.ok) {
+          setJSON(
+            KEYS.INVENTORY_MOVEMENTS,
+            mergeCloudDocs(this.getInventoryMovements(), movsRes.items, getPendingIdsForTable('inventory_movements'))
+          );
         }
 
-        const cloudCounts = await cloudFetchDataList<StockCountSession>('stock_counts', 100);
-        if (cloudCounts.length > 0) {
-          setJSON(KEYS.STOCK_COUNTS, mergeCloudDocs(this.getStockCounts(), cloudCounts));
+        const countsRes = await cloudFetchDataList<StockCountSession>('stock_counts', 100);
+        if (countsRes.ok) {
+          setJSON(
+            KEYS.STOCK_COUNTS,
+            mergeCloudDocs(this.getStockCounts(), countsRes.items, getPendingIdsForTable('stock_counts'))
+          );
         }
 
-        const cloudBranches = await cloudFetchDataList<Branch>('branches', 50);
-        if (cloudBranches.length > 0) {
-          setJSON(KEYS.BRANCHES, cloudBranches);
-        } else if (canManageCatalog) {
-          const rows = this.getBranches().map((b) => ({
-            id: b.id,
-            data: sanitizeForCloud(b),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('branches').upsert(rows);
+        const branchesRes = await cloudFetchDataList<Branch>('branches', 50);
+        if (branchesRes.ok) {
+          if (branchesRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.BRANCHES,
+              mergeCloudDocs(this.getBranches(), branchesRes.items, getPendingIdsForTable('branches'))
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getBranches().map((b) => ({
+              id: b.id,
+              data: sanitizeForCloud(b),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('branches').upsert(rows), 'Seed branches');
+            }
+          }
         }
 
-        const cloudTransfers = await cloudFetchDataList<StockTransfer>('stock_transfers', 150);
-        if (cloudTransfers.length > 0) {
-          setJSON(KEYS.STOCK_TRANSFERS, mergeCloudDocs(this.getStockTransfers(), cloudTransfers));
+        const transfersRes = await cloudFetchDataList<StockTransfer>('stock_transfers', 150);
+        if (transfersRes.ok) {
+          setJSON(
+            KEYS.STOCK_TRANSFERS,
+            mergeCloudDocs(this.getStockTransfers(), transfersRes.items, getPendingIdsForTable('stock_transfers'))
+          );
         }
       }
 
       // 8. Admin ERP Tables (Suppliers, Purchase Orders, Returns, Expenses, Audit Logs)
       if (canReadAdminOps) {
-        const cloudSups = await cloudFetchDataList<Supplier>('suppliers', 150);
-        if (cloudSups.length > 0) {
-          setJSON(KEYS.SUPPLIERS, cloudSups);
-        } else {
-          const rows = this.getSuppliers().map((s) => ({
-            id: s.id,
-            data: sanitizeForCloud(s),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('suppliers').upsert(rows);
+        const supsRes = await cloudFetchDataList<Supplier>('suppliers', 150);
+        if (supsRes.ok) {
+          const pendingIds = getPendingIdsForTable('suppliers');
+          const pendingDeletes = getPendingDeletesForTable('suppliers');
+          if (supsRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.SUPPLIERS,
+              mergeCloudDocs(this.getSuppliers(), supsRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getSuppliers().map((s) => ({
+              id: s.id,
+              data: sanitizeForCloud(s),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('suppliers').upsert(rows), 'Seed suppliers');
+            }
+          }
         }
 
-        const cloudPos = await cloudFetchDataList<PurchaseOrder>('purchase_orders', 150);
-        if (cloudPos.length > 0) {
-          setJSON(KEYS.PURCHASE_ORDERS, mergeCloudDocs(this.getPurchaseOrders(), cloudPos));
-        } else {
-          const rows = this.getPurchaseOrders().map((po) => ({
-            id: po.id,
-            store_id: po.storeId || '',
-            status: po.status || 'draft',
-            data: sanitizeForCloud(po),
-            updated_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('purchase_orders').upsert(rows);
+        const posRes = await cloudFetchDataList<PurchaseOrder>('purchase_orders', 150);
+        if (posRes.ok) {
+          const pendingIds = getPendingIdsForTable('purchase_orders');
+          const pendingDeletes = getPendingDeletesForTable('purchase_orders');
+          if (posRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.PURCHASE_ORDERS,
+              mergeCloudDocs(this.getPurchaseOrders(), posRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getPurchaseOrders().map((po) => ({
+              id: po.id,
+              store_id: po.storeId || '',
+              status: po.status || 'draft',
+              data: sanitizeForCloud(po),
+              updated_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('purchase_orders').upsert(rows), 'Seed purchase orders');
+            }
+          }
         }
 
-        const cloudRets = await cloudFetchDataList<ReturnRecord>('returns', 150);
-        if (cloudRets.length > 0) {
-          setJSON(KEYS.RETURNS, mergeCloudDocs(this.getReturns(), cloudRets));
+        const retsRes = await cloudFetchDataList<ReturnRecord>('returns', 150);
+        if (retsRes.ok) {
+          setJSON(
+            KEYS.RETURNS,
+            mergeCloudDocs(this.getReturns(), retsRes.items, getPendingIdsForTable('returns'))
+          );
         }
 
-        const cloudExps = await cloudFetchDataList<Expense>('expenses', 200);
-        if (cloudExps.length > 0) {
-          setJSON(KEYS.EXPENSES, mergeCloudDocs(this.getExpenses(), cloudExps));
-        } else {
-          const rows = this.getExpenses().map((e) => ({
-            id: e.id,
-            store_id: e.storeId || '',
-            data: sanitizeForCloud(e),
-            created_at: new Date().toISOString(),
-          }));
-          if (rows.length > 0) await supabase.from('expenses').upsert(rows);
+        const expsRes = await cloudFetchDataList<Expense>('expenses', 200);
+        if (expsRes.ok) {
+          const pendingIds = getPendingIdsForTable('expenses');
+          const pendingDeletes = getPendingDeletesForTable('expenses');
+          if (expsRes.items.length > 0 || isCloudBootstrapped) {
+            setJSON(
+              KEYS.EXPENSES,
+              mergeCloudDocs(this.getExpenses(), expsRes.items, pendingIds, pendingDeletes)
+            );
+          } else if (allowInitialSeed) {
+            const rows = this.getExpenses().map((e) => ({
+              id: e.id,
+              store_id: e.storeId || '',
+              data: sanitizeForCloud(e),
+              created_at: new Date().toISOString(),
+            }));
+            if (rows.length > 0) {
+              await checkSupabaseResult(supabase.from('expenses').upsert(rows), 'Seed expenses');
+            }
+          }
         }
 
-        const cloudLogs = await cloudFetchDataList<AuditLog>('audit_logs', 200);
-        if (cloudLogs.length > 0) {
-          setJSON(KEYS.AUDIT_LOGS, mergeCloudDocs(this.getAuditLogs(), cloudLogs));
+        const logsRes = await cloudFetchDataList<AuditLog>('audit_logs', 200);
+        if (logsRes.ok) {
+          setJSON(
+            KEYS.AUDIT_LOGS,
+            mergeCloudDocs(this.getAuditLogs(), logsRes.items, getPendingIdsForTable('audit_logs'))
+          );
         }
       }
     } catch (err) {
@@ -520,9 +925,13 @@ export class StorageService {
     const canReadInvoices = realRole === 'owner' || realRole === 'admin' || realRole === 'cashier';
 
     const reloadTable = async (table: string, key: string, cb?: () => void) => {
-      const items = await cloudFetchDataList<any>(table, 250);
-      if (items.length > 0) {
-        setJSON(key, items);
+      const res = await cloudFetchDataList<any>(table, 250);
+      if (res.ok) {
+        const currentLocal = getJSON<any[]>(key, []);
+        setJSON(
+          key,
+          mergeCloudDocs(currentLocal, res.items, getPendingIdsForTable(table), getPendingDeletesForTable(table))
+        );
         if (cb) cb();
       }
     };
@@ -586,15 +995,26 @@ export class StorageService {
     if (!localStorage.getItem(KEYS.BRANCHES)) setJSON(KEYS.BRANCHES, INITIAL_BRANCHES);
     if (!localStorage.getItem(KEYS.STOCK_TRANSFERS)) setJSON(KEYS.STOCK_TRANSFERS, []);
     if (!localStorage.getItem(KEYS.REVIEWS)) setJSON(KEYS.REVIEWS, []);
-    if (!localStorage.getItem(KEYS.CUSTOMERS)) setJSON(KEYS.CUSTOMERS, INITIAL_CUSTOMERS);
-    if (!localStorage.getItem(KEYS.SUPPLIERS)) setJSON(KEYS.SUPPLIERS, INITIAL_SUPPLIERS);
-    if (!localStorage.getItem(KEYS.PURCHASE_ORDERS)) setJSON(KEYS.PURCHASE_ORDERS, INITIAL_PURCHASE_ORDERS);
-    if (!localStorage.getItem(KEYS.COUPONS)) setJSON(KEYS.COUPONS, INITIAL_COUPONS);
+    if (!localStorage.getItem(KEYS.CUSTOMERS)) {
+      setJSON(KEYS.CUSTOMERS, isSupabaseConfigured ? [] : INITIAL_CUSTOMERS);
+    }
+    if (!localStorage.getItem(KEYS.SUPPLIERS)) {
+      setJSON(KEYS.SUPPLIERS, isSupabaseConfigured ? [] : INITIAL_SUPPLIERS);
+    }
+    if (!localStorage.getItem(KEYS.PURCHASE_ORDERS)) {
+      setJSON(KEYS.PURCHASE_ORDERS, isSupabaseConfigured ? [] : INITIAL_PURCHASE_ORDERS);
+    }
+    if (!localStorage.getItem(KEYS.COUPONS)) {
+      setJSON(KEYS.COUPONS, isSupabaseConfigured ? [] : INITIAL_COUPONS);
+    }
     if (!localStorage.getItem(KEYS.OFFERS)) setJSON(KEYS.OFFERS, INITIAL_OFFERS);
     if (!localStorage.getItem(KEYS.POLLS)) setJSON(KEYS.POLLS, INITIAL_POLLS);
     if (!localStorage.getItem(KEYS.POLL_VOTES)) setJSON(KEYS.POLL_VOTES, {});
+    if (!localStorage.getItem(KEYS.VOTER_TOKEN)) setJSON(KEYS.VOTER_TOKEN, generateUniqueId('vtr'));
     if (!localStorage.getItem(KEYS.ARTICLES)) setJSON(KEYS.ARTICLES, INITIAL_ARTICLES);
-    if (!localStorage.getItem(KEYS.EXPENSES)) setJSON(KEYS.EXPENSES, INITIAL_EXPENSES);
+    if (!localStorage.getItem(KEYS.EXPENSES)) {
+      setJSON(KEYS.EXPENSES, isSupabaseConfigured ? [] : INITIAL_EXPENSES);
+    }
     if (!localStorage.getItem(KEYS.USERS)) setJSON(KEYS.USERS, INITIAL_USERS);
     if (!localStorage.getItem(KEYS.SETTINGS)) setJSON(KEYS.SETTINGS, DEFAULT_SETTINGS);
     if (!localStorage.getItem(KEYS.ORDERS)) setJSON(KEYS.ORDERS, []);
@@ -610,6 +1030,7 @@ export class StorageService {
     if (!localStorage.getItem(KEYS.HELD_CARTS)) setJSON(KEYS.HELD_CARTS, []);
     if (!localStorage.getItem(KEYS.OFFLINE_POS_QUEUE)) setJSON(KEYS.OFFLINE_POS_QUEUE, []);
     if (!localStorage.getItem(KEYS.RESTOCK_ALERTS)) setJSON(KEYS.RESTOCK_ALERTS, []);
+    if (!localStorage.getItem(KEYS.PENDING_SYNC_QUEUE)) setJSON(KEYS.PENDING_SYNC_QUEUE, []);
     if (!localStorage.getItem(KEYS.CURRENT_USER_ID)) setJSON(KEYS.CURRENT_USER_ID, 'usr-1');
   }
 
@@ -633,7 +1054,7 @@ export class StorageService {
   ): void {
     const logs = getJSON<AuditLog[]>(KEYS.AUDIT_LOGS, []);
     const now = new Date();
-    const logId = `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const logId = generateUniqueId('log');
     const newLog: AuditLog = {
       id: logId,
       userName,
@@ -649,20 +1070,23 @@ export class StorageService {
     setJSON(KEYS.AUDIT_LOGS, logs.slice(0, 500));
 
     withAuthenticatedCloud(async (client, uid) => {
-      await client.from('audit_logs').insert({
-        id: logId,
-        actor_uid: uid,
-        data: sanitizeForCloud({
-          ...newLog,
-          userName: userName.slice(0, 120),
-          userRole: userRole.slice(0, 40),
-          action: action.slice(0, 200),
-          entity: entity.slice(0, 160),
-          oldValue: (oldValue || '').slice(0, 200) || undefined,
-          newValue: (newValue || '').slice(0, 200) || undefined,
+      await checkSupabaseResult(
+        client.from('audit_logs').insert({
+          id: logId,
+          actor_uid: uid,
+          data: sanitizeForCloud({
+            ...newLog,
+            userName: userName.slice(0, 120),
+            userRole: userRole.slice(0, 40),
+            action: action.slice(0, 200),
+            entity: entity.slice(0, 160),
+            oldValue: (oldValue || '').slice(0, 200) || undefined,
+            newValue: (newValue || '').slice(0, 200) || undefined,
+          }),
+          created_at: now.toISOString(),
         }),
-        created_at: now.toISOString(),
-      });
+        'Insert audit log'
+      );
     });
   }
 
@@ -737,13 +1161,17 @@ export class StorageService {
   static saveSettings(settings: AppSettings): void {
     const stamped: AppSettings = { ...settings, updatedAt: new Date().toISOString() };
     setJSON(KEYS.SETTINGS, stamped);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('app_settings').upsert({
-        id: 'global',
-        data: sanitizeForCloud(stamped),
-        updated_at: stamped.updatedAt,
-      });
-    });
+    const rowPayload = {
+      id: 'global',
+      data: sanitizeForCloud(stamped),
+      updated_at: stamped.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('app_settings').upsert(rowPayload), 'Save settings');
+      },
+      { table: 'app_settings', op: 'upsert', rowId: 'global', payload: rowPayload }
+    );
   }
 
   // Stores & Categories & Brands
@@ -753,16 +1181,19 @@ export class StorageService {
 
   static saveStores(stores: Store[]): void {
     setJSON(KEYS.STORES, stores);
-    withAuthenticatedCloud(async (client) => {
-      const rows = stores.map((s) => ({
-        id: s.id,
-        data: sanitizeForCloud(s),
-        updated_at: new Date().toISOString(),
-      }));
-      if (rows.length > 0) {
-        await client.from('stores').upsert(rows);
-      }
-    });
+    const rows = stores.map((s) => ({
+      id: s.id,
+      data: sanitizeForCloud(s),
+      updated_at: new Date().toISOString(),
+    }));
+    if (rows.length > 0) {
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('stores').upsert(rows), 'Save stores');
+        },
+        { table: 'stores', op: 'upsert', rowId: 'bulk-stores', payload: rows }
+      );
+    }
   }
 
   static saveStore(store: Store): void {
@@ -841,7 +1272,7 @@ export class StorageService {
     const existing = alerts.find((a) => a.productId === productId && a.phone === phone.trim());
     if (existing) return existing;
     const alert: RestockAlert = {
-      id: `alert-${Date.now()}`,
+      id: generateUniqueId('alert'),
       productId,
       productName,
       phone: phone.trim(),
@@ -852,7 +1283,7 @@ export class StorageService {
     return alert;
   }
 
-  // Product Reviews (Customer ratings + Cloud sync)
+  // Product Reviews (Customer ratings + Cloud RPC without storing phone PII)
   static getAllReviews(): ProductReview[] {
     return getJSON<ProductReview[]>(KEYS.REVIEWS, []);
   }
@@ -871,19 +1302,19 @@ export class StorageService {
     const reviews = this.getAllReviews();
     const rating = Math.min(5, Math.max(1, Math.round(data.rating)));
     const orders = this.getOrders();
-    const verifiedPurchase = data.customerPhone
+    const cleanPhone = (data.customerPhone || '').replace(/\D/g, '');
+    const verifiedPurchase = cleanPhone.length >= 6
       ? orders.some(
           (o) =>
-            o.customerPhone === data.customerPhone &&
+            o.customerPhone.replace(/\D/g, '').endsWith(cleanPhone.slice(-7)) &&
             o.items.some((i) => i.productId === data.productId)
         )
       : false;
 
     const review: ProductReview = {
-      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: generateUniqueId('rev'),
       productId: data.productId,
       customerName: data.customerName.trim(),
-      customerPhone: data.customerPhone?.trim() || undefined,
       rating,
       comment: data.comment.trim(),
       verifiedPurchase,
@@ -892,17 +1323,57 @@ export class StorageService {
     reviews.unshift(review);
     setJSON(KEYS.REVIEWS, reviews);
 
-    withPublicCloud(async (client) => {
-      await client.from('reviews').upsert({
-        id: review.id,
-        product_id: review.productId,
-        rating: review.rating,
-        data: sanitizeForCloud(review),
-        created_at: review.createdAt,
-      });
-    });
+    if (supabase && isSupabaseConfigured) {
+      supabase
+        .rpc('submit_product_review_public', {
+          p_product_id: data.productId,
+          p_customer_name: data.customerName.trim(),
+          p_rating: rating,
+          p_comment: data.comment.trim(),
+          p_customer_phone: data.customerPhone?.trim() || null,
+        })
+        .then(({ error }) => {
+          if (error) console.warn('Review RPC warning:', error.message);
+        });
+    }
 
     return review;
+  }
+
+  static async addProductReviewAsync(data: {
+    productId: string;
+    customerName: string;
+    customerPhone?: string;
+    rating: number;
+    comment: string;
+  }): Promise<ProductReview> {
+    const rating = Math.min(5, Math.max(1, Math.round(data.rating)));
+    if (supabase && isSupabaseConfigured) {
+      const { data: rpcReview, error } = await supabase.rpc('submit_product_review_public', {
+        p_product_id: data.productId,
+        p_customer_name: data.customerName.trim(),
+        p_rating: rating,
+        p_comment: data.comment.trim(),
+        p_customer_phone: data.customerPhone?.trim() || null,
+      });
+      if (error) {
+        throw new Error(`تعذر نشر التقييم: ${error.message}`);
+      }
+      const review = (rpcReview || {
+        id: generateUniqueId('rev'),
+        productId: data.productId,
+        customerName: data.customerName.trim(),
+        rating,
+        comment: data.comment.trim(),
+        verifiedPurchase: false,
+        createdAt: new Date().toISOString(),
+      }) as ProductReview;
+      const reviews = this.getAllReviews();
+      reviews.unshift({ ...review, customerPhone: undefined });
+      setJSON(KEYS.REVIEWS, reviews);
+      return review;
+    }
+    return this.addProductReview(data);
   }
 
   // Branches & Inter-Branch Stock Transfers
@@ -916,13 +1387,17 @@ export class StorageService {
     if (idx >= 0) list[idx] = branch;
     else list.push(branch);
     setJSON(KEYS.BRANCHES, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('branches').upsert({
-        id: branch.id,
-        data: sanitizeForCloud(branch),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: branch.id,
+      data: sanitizeForCloud(branch),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('branches').upsert(rowPayload), 'Save branch');
+      },
+      { table: 'branches', op: 'upsert', rowId: branch.id, payload: rowPayload }
+    );
     return branch;
   }
 
@@ -936,21 +1411,25 @@ export class StorageService {
     const transfers = this.getStockTransfers();
     const transfer: StockTransfer = {
       ...data,
-      id: `trf-${Date.now()}`,
-      transferNumber: `TRF-${Date.now().toString().slice(-6)}`,
+      id: generateUniqueId('trf'),
+      transferNumber: generateDocNumber('TRF'),
       status: 'in_transit',
       createdAt: new Date().toISOString(),
     };
     transfers.unshift(transfer);
     setJSON(KEYS.STOCK_TRANSFERS, transfers);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('stock_transfers').upsert({
-        id: transfer.id,
-        data: sanitizeForCloud(transfer),
-        updated_at: transfer.createdAt,
-      });
-    });
+    const rowPayload = {
+      id: transfer.id,
+      data: sanitizeForCloud(transfer),
+      updated_at: transfer.createdAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('stock_transfers').upsert(rowPayload), 'Create stock transfer');
+      },
+      { table: 'stock_transfers', op: 'upsert', rowId: transfer.id, payload: rowPayload }
+    );
 
     this.logAudit(
       data.createdBy,
@@ -986,16 +1465,20 @@ export class StorageService {
         prod.updatedAt = new Date().toISOString();
         products[pIdx] = prod;
 
-        withAuthenticatedCloud(async (client) => {
-          await client.from('products').upsert({
-            id: prod.id,
-            store_id: prod.storeId,
-            status: prod.status || 'active',
-            stock: prod.stock ?? 0,
-            data: sanitizeForCloud(prod),
-            updated_at: prod.updatedAt,
-          });
-        });
+        const prodPayload = {
+          id: prod.id,
+          store_id: prod.storeId,
+          status: prod.status || 'active',
+          stock: prod.stock ?? 0,
+          data: sanitizeForCloud(prod),
+          updated_at: prod.updatedAt,
+        };
+        withAuthenticatedCloud(
+          async (client) => {
+            await checkSupabaseResult(client.from('products').upsert(prodPayload), 'Update product branchStock');
+          },
+          { table: 'products', op: 'upsert', rowId: prod.id, payload: prodPayload }
+        );
 
         this.recordInventoryMovement({
           productId: prod.id,
@@ -1018,13 +1501,17 @@ export class StorageService {
     transfers[idx] = transfer;
     setJSON(KEYS.STOCK_TRANSFERS, transfers);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('stock_transfers').upsert({
-        id: transfer.id,
-        data: sanitizeForCloud(transfer),
-        updated_at: transfer.receivedAt,
-      });
-    });
+    const trfPayload = {
+      id: transfer.id,
+      data: sanitizeForCloud(transfer),
+      updated_at: transfer.receivedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('stock_transfers').upsert(trfPayload), 'Receive stock transfer');
+      },
+      { table: 'stock_transfers', op: 'upsert', rowId: transfer.id, payload: trfPayload }
+    );
 
     this.logAudit(
       receivedBy,
@@ -1164,35 +1651,41 @@ export class StorageService {
       });
     }
     setJSON(KEYS.PRODUCTS, products);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('products').upsert({
-        id: stampedProduct.id,
-        store_id: stampedProduct.storeId,
-        status: stampedProduct.status || 'active',
-        stock: stampedProduct.stock ?? 0,
-        data: sanitizeForCloud(stampedProduct),
-        updated_at: stampedProduct.updatedAt,
-      });
-    });
+    const prodPayload = {
+      id: stampedProduct.id,
+      store_id: stampedProduct.storeId,
+      status: stampedProduct.status || 'active',
+      stock: stampedProduct.stock ?? 0,
+      data: sanitizeForCloud(stampedProduct),
+      updated_at: stampedProduct.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('products').upsert(prodPayload), 'Save product');
+      },
+      { table: 'products', op: 'upsert', rowId: stampedProduct.id, payload: prodPayload }
+    );
     return stampedProduct;
   }
 
   static duplicateProduct(productId: string, actorName = 'المدير'): Product | null {
     const original = this.getProductById(productId);
     if (!original) return null;
-    const now = Date.now();
+    const newId = generateUniqueId('prod');
+    const uniqueNum = String(Date.now()).slice(-7) + String(Math.floor(Math.random() * 90 + 10));
     const copy: Product = {
       ...original,
-      id: `prod-${now}`,
+      id: newId,
       nameAr: `${original.nameAr} (نسخة)`,
-      sku: `${original.sku}-CPY`,
-      barcode: `628${now.toString().slice(-9)}`,
+      sku: `${original.sku}-CPY-${uniqueNum.slice(-4)}`,
+      barcode: `628${uniqueNum}`,
       status: 'draft',
       variants: original.variants?.map((v, i) => ({
         ...v,
-        id: `var-${now}-${i}`,
-        sku: `${v.sku}-CPY`,
-        barcode: `629${(now + i).toString().slice(-9)}`,
+        id: generateUniqueId('var'),
+        productId: newId,
+        sku: `${v.sku}-CPY-${uniqueNum.slice(-3)}`,
+        barcode: `629${uniqueNum.slice(0, -1)}${i}`,
       })),
     };
     return this.saveProduct(copy, actorName);
@@ -1210,16 +1703,20 @@ export class StorageService {
     products[idx].updatedAt = new Date().toISOString();
     setJSON(KEYS.PRODUCTS, products);
     const updatedProd = products[idx];
-    withAuthenticatedCloud(async (client) => {
-      await client.from('products').upsert({
-        id: updatedProd.id,
-        store_id: updatedProd.storeId,
-        status,
-        stock: updatedProd.stock ?? 0,
-        data: sanitizeForCloud(updatedProd),
-        updated_at: updatedProd.updatedAt,
-      });
-    });
+    const prodPayload = {
+      id: updatedProd.id,
+      store_id: updatedProd.storeId,
+      status,
+      stock: updatedProd.stock ?? 0,
+      data: sanitizeForCloud(updatedProd),
+      updated_at: updatedProd.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('products').upsert(prodPayload), 'Set product status');
+      },
+      { table: 'products', op: 'upsert', rowId: updatedProd.id, payload: prodPayload }
+    );
     this.logAudit(actorName, 'Admin', 'تغيير حالة المنتج', products[idx].nameAr, '', status);
     return true;
   }
@@ -1269,37 +1766,43 @@ export class StorageService {
 
   static addCustomAttributeDefinition(attr: Omit<CustomAttributeDefinition, 'id'>): CustomAttributeDefinition {
     const saved = this.getCustomAttributeDefinitions();
-    const newAttr: CustomAttributeDefinition = { ...attr, id: `attr-dyn-${Date.now()}` };
+    const newAttr: CustomAttributeDefinition = { ...attr, id: generateUniqueId('attr-dyn') };
     saved.push(newAttr);
     setJSON(KEYS.CUSTOM_ATTRIBUTES, saved);
     return newAttr;
   }
 
-  // Inventory Movements (Synced to Supabase)
+  // Inventory Movements (Staff-only Synced to Supabase)
   static getInventoryMovements(productId?: string): InventoryMovement[] {
     const list = getJSON<InventoryMovement[]>(KEYS.INVENTORY_MOVEMENTS, []);
     if (productId) return list.filter((m) => m.productId === productId);
     return list;
   }
 
-  static recordInventoryMovement(data: Omit<InventoryMovement, 'id' | 'date'>): InventoryMovement {
+  static recordInventoryMovement(data: Omit<InventoryMovement, 'id' | 'date'>, syncToCloud = true): InventoryMovement {
     const movements = getJSON<InventoryMovement[]>(KEYS.INVENTORY_MOVEMENTS, []);
     const movement: InventoryMovement = {
       ...data,
-      id: `mov-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: generateUniqueId('mov'),
       date: new Date().toISOString(),
     };
     movements.unshift(movement);
     setJSON(KEYS.INVENTORY_MOVEMENTS, movements);
 
-    withPublicCloud(async (client) => {
-      await client.from('inventory_movements').upsert({
+    if (syncToCloud) {
+      const movPayload = {
         id: movement.id,
         product_id: movement.productId,
         data: sanitizeForCloud(movement),
         created_at: movement.date,
-      });
-    });
+      };
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('inventory_movements').upsert(movPayload), 'Record inventory movement');
+        },
+        { table: 'inventory_movements', op: 'upsert', rowId: movement.id, payload: movPayload }
+      );
+    }
     return movement;
   }
 
@@ -1309,7 +1812,8 @@ export class StorageService {
     type: InventoryMovementType,
     reason: string,
     userName: string,
-    referenceId?: string
+    referenceId?: string,
+    syncToCloud = true
   ): Product {
     const products = this.getProducts();
     const idx = products.findIndex((p) => p.id === productId);
@@ -1324,32 +1828,43 @@ export class StorageService {
     products[idx] = prod;
     setJSON(KEYS.PRODUCTS, products);
 
-    // Atomic PostgreSQL RPC stock adjustment
-    withPublicCloud(async (client) => {
-      await client.rpc('adjust_product_stock_atomic', {
+    if (syncToCloud) {
+      const rpcPayload = {
         p_product_id: prod.id,
         p_delta: Math.trunc(delta),
-      });
-    });
+      };
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(
+            client.rpc('adjust_product_stock_atomic', rpcPayload),
+            'Atomic stock adjustment'
+          );
+        },
+        { table: 'products', op: 'rpc', rpcName: 'adjust_product_stock_atomic', payload: rpcPayload }
+      );
+    }
 
-    this.recordInventoryMovement({
-      productId: prod.id,
-      productName: prod.nameAr,
-      type,
-      quantity: delta,
-      beforeStock,
-      afterStock,
-      reason,
-      userName,
-      referenceId,
-    });
+    this.recordInventoryMovement(
+      {
+        productId: prod.id,
+        productName: prod.nameAr,
+        type,
+        quantity: delta,
+        beforeStock,
+        afterStock,
+        reason,
+        userName,
+        referenceId,
+      },
+      syncToCloud
+    );
 
     return prod;
   }
 
-  // Customers CRM (Synced to Supabase)
+  // Customers CRM (Staff Synced to Supabase)
   static getCustomers(search?: string): Customer[] {
-    let list = getJSON<Customer[]>(KEYS.CUSTOMERS, INITIAL_CUSTOMERS);
+    let list = getJSON<Customer[]>(KEYS.CUSTOMERS, isSupabaseConfigured ? [] : INITIAL_CUSTOMERS);
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -1372,7 +1887,7 @@ export class StorageService {
     return this.getCustomers().find((c) => c.phone.replace(/\D/g, '') === clean);
   }
 
-  static saveCustomer(cust: Customer): Customer {
+  static saveCustomer(cust: Customer, syncToCloud = true): Customer {
     const customers = this.getCustomers();
     const existing = customers.find(
       (c) => c.id !== cust.id && (c.phone === cust.phone || (cust.email && c.email === cust.email))
@@ -1386,14 +1901,20 @@ export class StorageService {
     else customers.unshift(cust);
     setJSON(KEYS.CUSTOMERS, customers);
 
-    withPublicCloud(async (client) => {
-      await client.from('customers').upsert({
+    if (syncToCloud) {
+      const rowPayload = {
         id: cust.id,
         phone: cust.phone || '',
         data: sanitizeForCloud(cust),
         updated_at: new Date().toISOString(),
-      });
-    });
+      };
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('customers').upsert(rowPayload), 'Save customer');
+        },
+        { table: 'customers', op: 'upsert', rowId: cust.id, payload: rowPayload }
+      );
+    }
     return cust;
   }
 
@@ -1401,7 +1922,8 @@ export class StorageService {
     customerId: string | undefined,
     spentAmount: number,
     preferredStore?: StoreId,
-    redeemedPoints = 0
+    redeemedPoints = 0,
+    syncToCloud = true
   ): void {
     if (!customerId) return;
     const customers = this.getCustomers();
@@ -1427,14 +1949,20 @@ export class StorageService {
     customers[idx] = c;
     setJSON(KEYS.CUSTOMERS, customers);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('customers').upsert({
+    if (syncToCloud) {
+      const rowPayload = {
         id: c.id,
         phone: c.phone || '',
         data: sanitizeForCloud(c),
         updated_at: new Date().toISOString(),
-      });
-    });
+      };
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('customers').upsert(rowPayload), 'Update customer stats');
+        },
+        { table: 'customers', op: 'upsert', rowId: c.id, payload: rowPayload }
+      );
+    }
   }
 
   // Orders Workflow + Public Safe Order Tracking + Transfer Proof Verification
@@ -1469,25 +1997,25 @@ export class StorageService {
     const cleanNum = orderNumber.trim().toUpperCase();
     const cleanPhone = phone.replace(/\D/g, '');
     if (!cleanNum || cleanPhone.length < 4) return null;
+    const phoneLast4 = cleanPhone.slice(-4);
 
-    // 1. Check local cache first
+    // 1. Check local cache first (in-session / offline orders)
     const localMatch = this.getOrders().find(
       (o) =>
         o.orderNumber.toUpperCase() === cleanNum &&
-        o.customerPhone.replace(/\D/g, '').slice(-4) === cleanPhone.slice(-4)
+        o.customerPhone.replace(/\D/g, '').slice(-4) === phoneLast4
     );
 
-    // 2. Fetch live non-PII cloud tracking row from Supabase
+    // 2. Fetch live non-PII cloud tracking row via strict exact-match RPC
     try {
       if (supabase && isSupabaseConfigured) {
-        const { data: row } = await supabase
-          .from('order_tracking')
-          .select('data')
-          .eq('order_number', cleanNum)
-          .maybeSingle();
+        const { data: rowData, error } = await supabase.rpc('track_order_public', {
+          p_order_number: cleanNum,
+          p_phone_last4: phoneLast4,
+        });
 
-        if (row?.data) {
-          const data = row.data as {
+        if (!error && rowData) {
+          const data = rowData as {
             orderNumber: string;
             phoneLast4: string;
             status: OrderStatus;
@@ -1501,7 +2029,7 @@ export class StorageService {
             createdAt: string;
             updatedAt: string;
           };
-          if (data.phoneLast4 === cleanPhone.slice(-4)) {
+          if (data.phoneLast4 === phoneLast4) {
             if (localMatch) {
               return {
                 ...localMatch,
@@ -1572,17 +2100,112 @@ export class StorageService {
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
     });
-    withPublicCloud(async (client) => {
-      await client.from('order_tracking').upsert(
-        {
-          order_number: order.orderNumber,
-          phone_last4: phoneLast4,
-          data: trackPayload,
-          updated_at: order.updatedAt,
-        },
-        { onConflict: 'order_number' }
-      );
-    });
+    const rowPayload = {
+      order_number: order.orderNumber,
+      phone_last4: phoneLast4,
+      data: trackPayload,
+      updated_at: order.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(
+          client.from('order_tracking').upsert(rowPayload, { onConflict: 'order_number' }),
+          'Sync order tracking'
+        );
+      },
+      { table: 'order_tracking', op: 'upsert', rowId: order.orderNumber, payload: rowPayload }
+    );
+  }
+
+  static async submitOrderAsync(
+    data: Omit<Order, 'id' | 'orderNumber' | 'timeline' | 'createdAt' | 'updatedAt' | 'status'> & {
+      status?: OrderStatus;
+    },
+    idempotencyKey?: string
+  ): Promise<Order> {
+    if (idempotencyKey) {
+      const processed = getJSON<Record<string, string>>(KEYS.PROCESSED_OPS, {});
+      if (processed[idempotencyKey]) {
+        const found = this.getOrderById(processed[idempotencyKey]);
+        if (found) return found;
+      }
+    }
+
+    // Validate stock locally before network round-trip
+    for (const item of data.items) {
+      const prod = this.getProductById(item.productId);
+      if (prod && !prod.allowBackorder && prod.stock < item.quantity) {
+        throw new Error(`الكمية المطلوبة من "${prod.nameAr}" غير متوفرة حالياً (المتوفر: ${prod.stock})`);
+      }
+      if (prod && item.variantId && Array.isArray(prod.variants)) {
+        const variant = prod.variants.find((v) => v.id === item.variantId);
+        if (variant && !prod.allowBackorder && variant.stock < item.quantity) {
+          throw new Error(`الكمية المطلوبة من "${prod.nameAr} (${variant.title})" غير متوفرة حالياً (المتوفر: ${variant.stock})`);
+        }
+      }
+    }
+
+    if (supabase && isSupabaseConfigured) {
+      const { data: rpcRes, error } = await supabase.rpc('submit_online_order_atomic', {
+        p_order: sanitizeForCloud(data),
+        p_idempotency_key: idempotencyKey || null,
+      });
+
+      if (error) {
+        throw new Error(error.message || 'تعذر إرسال الطلب إلى الخادم، يرجى المحاولة مرة أخرى');
+      }
+
+      const order = (rpcRes as { order?: Order } | null)?.order;
+      if (!order || !order.id) {
+        throw new Error('لم يتم استلام تأكيد الطلب من الخادم');
+      }
+
+      const orders = this.getOrders();
+      const existingIdx = orders.findIndex((o) => o.id === order.id);
+      if (existingIdx >= 0) {
+        orders[existingIdx] = order;
+      } else {
+        orders.unshift(order);
+      }
+      setJSON(KEYS.ORDERS, orders);
+
+      // Update local product stock snapshot to match server-side deduction immediately
+      const products = this.getProducts();
+      let productsChanged = false;
+      for (const item of order.items) {
+        const pIdx = products.findIndex((p) => p.id === item.productId);
+        if (pIdx >= 0) {
+          const prod = { ...products[pIdx] };
+          prod.stock = Math.max(0, prod.stock - item.quantity);
+          if (item.variantId && Array.isArray(prod.variants)) {
+            prod.variants = prod.variants.map((v) =>
+              v.id === item.variantId ? { ...v, stock: Math.max(0, v.stock - item.quantity) } : v
+            );
+          }
+          products[pIdx] = prod;
+          productsChanged = true;
+        }
+      }
+      if (productsChanged) {
+        setJSON(KEYS.PRODUCTS, products);
+      }
+
+      if (idempotencyKey) {
+        const processed = getJSON<Record<string, string>>(KEYS.PROCESSED_OPS, {});
+        processed[idempotencyKey] = order.id;
+        setJSON(KEYS.PROCESSED_OPS, processed);
+      }
+
+      // Sync local customer cache only (server RPC already updated customers table)
+      if (order.customerId) {
+        this.updateCustomerStats(order.customerId, order.total, order.items[0]?.storeId, order.loyaltyPointsUsed || 0, false);
+      }
+
+      return order;
+    }
+
+    // Local/demo fallback ONLY when Supabase is not configured
+    return this.createOrder(data, idempotencyKey);
   }
 
   static createOrder(
@@ -1609,8 +2232,8 @@ export class StorageService {
 
     const orders = this.getOrders();
     const now = new Date().toISOString();
-    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
-    const id = `order-${Date.now()}`;
+    const orderNumber = generateDocNumber('ORD');
+    const id = generateUniqueId('order');
     const initialStatus = data.status || 'pending';
     const deliveryOtp = String(Math.floor(1000 + Math.random() * 9000));
 
@@ -1625,7 +2248,7 @@ export class StorageService {
       );
     }
 
-    // Increment coupon usage locally & in cloud if staff
+    // Increment coupon usage locally
     if (data.couponCode) {
       const coupons = this.getCoupons();
       const cIdx = coupons.findIndex((c) => c.code.toUpperCase() === data.couponCode!.toUpperCase());
@@ -1635,7 +2258,7 @@ export class StorageService {
       }
     }
 
-    // Associate or create customer
+    // Associate or create customer locally when offline/unconfigured
     let custId = data.customerId;
     if (!custId && data.customerPhone) {
       const existing = this.getCustomers().find((c) => c.phone === data.customerPhone);
@@ -1643,7 +2266,7 @@ export class StorageService {
         custId = existing.id;
       } else {
         const newCust: Customer = {
-          id: `cust-${Date.now()}`,
+          id: generateUniqueId('cust'),
           name: data.customerName,
           phone: data.customerPhone,
           address: data.customerAddress,
@@ -1658,7 +2281,7 @@ export class StorageService {
           tags: ['طلب جديد'],
           createdAt: now.split('T')[0],
         };
-        this.saveCustomer(newCust);
+        this.saveCustomer(newCust, !isSupabaseConfigured);
         custId = newCust.id;
       }
     }
@@ -1692,17 +2315,21 @@ export class StorageService {
     orders.unshift(order);
     setJSON(KEYS.ORDERS, orders);
 
-    withPublicCloud(async (client) => {
-      await client.from('orders').insert({
-        id: order.id,
-        order_number: order.orderNumber,
-        status: order.status,
-        customer_phone: order.customerPhone || '',
-        data: sanitizeForCloud(order),
-        created_at: order.createdAt,
-        updated_at: order.updatedAt,
-      });
-    });
+    const orderRow = {
+      id: order.id,
+      order_number: order.orderNumber,
+      status: order.status,
+      customer_phone: order.customerPhone || '',
+      data: sanitizeForCloud(order),
+      created_at: order.createdAt,
+      updated_at: order.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('orders').insert(orderRow), 'Create order');
+      },
+      { table: 'orders', op: 'upsert', rowId: order.id, payload: orderRow }
+    );
     this.syncOrderTrackingDoc(order);
 
     if (idempotencyKey) {
@@ -1711,19 +2338,22 @@ export class StorageService {
       setJSON(KEYS.PROCESSED_OPS, processed);
     }
 
-    this.updateCustomerStats(custId, order.total, data.items[0]?.storeId, data.loyaltyPointsUsed || 0);
+    this.updateCustomerStats(custId, order.total, data.items[0]?.storeId, data.loyaltyPointsUsed || 0, false);
 
-    this.createDelivery({
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      driverName: 'في انتظار التعيين',
-      driverPhone: '',
-      status: 'waiting',
-      address: `${order.customerCity} - ${order.customerArea || ''} ${order.customerAddress}`.trim(),
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
-      deliveryFee: order.shippingFee,
-    });
+    this.createDelivery(
+      {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        driverName: 'في انتظار التعيين',
+        driverPhone: '',
+        status: 'waiting',
+        address: `${order.customerCity} - ${order.customerArea || ''} ${order.customerAddress}`.trim(),
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        deliveryFee: order.shippingFee,
+      },
+      false
+    );
 
     return order;
   }
@@ -1758,18 +2388,22 @@ export class StorageService {
     orders[idx] = order;
     setJSON(KEYS.ORDERS, orders);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('orders').upsert({
-        id: order.id,
-        order_number: order.orderNumber,
-        status: order.status,
-        customer_phone: order.customerPhone || '',
-        data: sanitizeForCloud(order),
-        created_at: order.createdAt,
-        updated_at: order.updatedAt,
-      });
-      this.syncOrderTrackingDoc(order);
-    });
+    const rowPayload = {
+      id: order.id,
+      order_number: order.orderNumber,
+      status: order.status,
+      customer_phone: order.customerPhone || '',
+      data: sanitizeForCloud(order),
+      created_at: order.createdAt,
+      updated_at: order.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('orders').upsert(rowPayload), 'Verify order payment');
+      },
+      { table: 'orders', op: 'upsert', rowId: order.id, payload: rowPayload }
+    );
+    this.syncOrderTrackingDoc(order);
 
     this.logAudit(
       actorName,
@@ -1818,18 +2452,23 @@ export class StorageService {
 
     orders[idx] = order;
     setJSON(KEYS.ORDERS, orders);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('orders').upsert({
-        id: order.id,
-        order_number: order.orderNumber,
-        status: order.status,
-        customer_phone: order.customerPhone || '',
-        data: sanitizeForCloud(order),
-        created_at: order.createdAt,
-        updated_at: order.updatedAt,
-      });
-      this.syncOrderTrackingDoc(order);
-    });
+
+    const rowPayload = {
+      id: order.id,
+      order_number: order.orderNumber,
+      status: order.status,
+      customer_phone: order.customerPhone || '',
+      data: sanitizeForCloud(order),
+      created_at: order.createdAt,
+      updated_at: order.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('orders').upsert(rowPayload), 'Update order status');
+      },
+      { table: 'orders', op: 'upsert', rowId: order.id, payload: rowPayload }
+    );
+    this.syncOrderTrackingDoc(order);
 
     this.logAudit(userName, 'Staff', `تحديث حالة الطلب ${order.orderNumber}`, order.id, prevStatus, newStatus);
     return order;
@@ -1862,7 +2501,7 @@ export class StorageService {
   ): OfflinePOSInvoice {
     const queueList = this.getOfflinePOSQueue();
     const item: OfflinePOSInvoice = {
-      id: `off-inv-${Date.now()}`,
+      id: generateUniqueId('off-inv'),
       queuedAt: new Date().toISOString(),
       payload,
     };
@@ -1882,9 +2521,10 @@ export class StorageService {
     const remaining: OfflinePOSInvoice[] = [];
     for (const item of queueList) {
       try {
-        this.createInvoice(item.payload);
+        await this.createInvoiceAsync(item.payload);
         syncedCount++;
-      } catch {
+      } catch (err) {
+        console.warn('POS offline invoice sync failed, keeping in queue:', item.id, err);
         remaining.push(item);
       }
     }
@@ -1913,13 +2553,124 @@ export class StorageService {
     return this.getInvoices().find((i) => i.id === id);
   }
 
+  static async createInvoiceAsync(
+    data: Omit<Invoice, 'id' | 'invoiceNumber' | 'qrData' | 'barcode' | 'date' | 'time' | 'createdAt'>
+  ): Promise<Invoice> {
+    const now = new Date();
+    const invoiceNumber = generateDocNumber('INV');
+    const id = generateUniqueId('inv');
+
+    for (const item of data.items) {
+      const prod = this.getProductById(item.productId);
+      if (prod && !prod.allowBackorder && prod.stock < item.quantity) {
+        throw new Error(`الكمية المطلوبة من "${prod.nameAr}" غير متوفرة حالياً (المتوفر: ${prod.stock})`);
+      }
+    }
+
+    const qrData = JSON.stringify({
+      seller: 'عالم الباشا | ALBASHA WORLD',
+      invoice: invoiceNumber,
+      store: data.storeId,
+      total: data.total,
+      tax: data.tax,
+      cashier: data.cashierName,
+      time: now.toISOString(),
+    });
+
+    const invoice: Invoice = {
+      ...data,
+      id,
+      invoiceNumber,
+      qrData,
+      barcode: invoiceNumber,
+      date: now.toISOString().split('T')[0],
+      time: now.toLocaleTimeString('ar-YE'),
+      createdAt: now.toISOString(),
+    };
+
+    if (supabase && isSupabaseConfigured) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session?.user) {
+        throw new Error('يجب تسجيل الدخول كموظف مخوّل لمزامنة الفاتورة');
+      }
+
+      const appliedAdjustments: Array<{ productId: string; quantity: number }> = [];
+      try {
+        for (const item of data.items) {
+          await checkSupabaseResult(
+            supabase.rpc('adjust_product_stock_atomic', {
+              p_product_id: item.productId,
+              p_delta: -item.quantity,
+            }),
+            `Adjust POS stock (${item.productId})`
+          );
+          appliedAdjustments.push({ productId: item.productId, quantity: item.quantity });
+        }
+
+        await checkSupabaseResult(
+          supabase.from('invoices').upsert({
+            id: invoice.id,
+            store_id: invoice.storeId || '',
+            status: invoice.status || 'completed',
+            data: sanitizeForCloud(invoice),
+            created_at: invoice.createdAt,
+          }),
+          'Create POS invoice'
+        );
+      } catch (err) {
+        // Compensate previously deducted cloud stock if invoice persistence failed mid-flight
+        for (const adj of appliedAdjustments) {
+          try {
+            await supabase.rpc('adjust_product_stock_atomic', {
+              p_product_id: adj.productId,
+              p_delta: adj.quantity,
+            });
+          } catch {
+            // ignore rollback error
+          }
+        }
+        throw err instanceof Error ? err : new Error('فشل حفظ الفاتورة في السحابة');
+      }
+    }
+
+    // Update local stock & movement history (cloud stock RPC already applied when configured)
+    for (const item of data.items) {
+      this.adjustProductStock(
+        item.productId,
+        -item.quantity,
+        'sale',
+        `فاتورة بيع نقطة بيع ${invoiceNumber}`,
+        data.cashierName,
+        id,
+        !isSupabaseConfigured
+      );
+    }
+
+    const invoices = this.getInvoices();
+    invoices.unshift(invoice);
+    setJSON(KEYS.INVOICES, invoices);
+
+    this.recordShiftSale(data.shiftId, data.total, data.paymentMethod);
+    this.updateCustomerStats(data.customerId, data.total, data.storeId);
+    this.logAudit(
+      data.cashierName,
+      'Cashier',
+      `إصدار فاتورة نقدية ${invoiceNumber}`,
+      id,
+      '',
+      `${data.total}`
+    );
+
+    return invoice;
+  }
+
   static createInvoice(
     data: Omit<Invoice, 'id' | 'invoiceNumber' | 'qrData' | 'barcode' | 'date' | 'time' | 'createdAt'>
   ): Invoice {
     const invoices = this.getInvoices();
     const now = new Date();
-    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
-    const id = `inv-${Date.now()}`;
+    const invoiceNumber = generateDocNumber('INV');
+    const id = generateUniqueId('inv');
 
     for (const item of data.items) {
       this.adjustProductStock(
@@ -1956,15 +2707,19 @@ export class StorageService {
     invoices.unshift(invoice);
     setJSON(KEYS.INVOICES, invoices);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('invoices').upsert({
-        id: invoice.id,
-        store_id: invoice.storeId || '',
-        status: invoice.status || 'completed',
-        data: sanitizeForCloud(invoice),
-        created_at: invoice.createdAt,
-      });
-    });
+    const rowPayload = {
+      id: invoice.id,
+      store_id: invoice.storeId || '',
+      status: invoice.status || 'completed',
+      data: sanitizeForCloud(invoice),
+      created_at: invoice.createdAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('invoices').upsert(rowPayload), 'Create invoice');
+      },
+      { table: 'invoices', op: 'upsert', rowId: invoice.id, payload: rowPayload }
+    );
 
     this.recordShiftSale(data.shiftId, data.total, data.paymentMethod);
     this.updateCustomerStats(data.customerId, data.total, data.storeId);
@@ -2002,15 +2757,19 @@ export class StorageService {
     inv.status = 'voided';
     invoices[idx] = inv;
     setJSON(KEYS.INVOICES, invoices);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('invoices').upsert({
-        id: inv.id,
-        store_id: inv.storeId || '',
-        status: 'voided',
-        data: sanitizeForCloud(inv),
-        created_at: inv.createdAt,
-      });
-    });
+    const rowPayload = {
+      id: inv.id,
+      store_id: inv.storeId || '',
+      status: 'voided',
+      data: sanitizeForCloud(inv),
+      created_at: inv.createdAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('invoices').upsert(rowPayload), 'Void invoice');
+      },
+      { table: 'invoices', op: 'upsert', rowId: inv.id, payload: rowPayload }
+    );
 
     this.logAudit(actorName, 'Admin', `إلغاء فاتورة ${inv.invoiceNumber}`, inv.id, 'completed', 'voided');
     return inv;
@@ -2037,7 +2796,7 @@ export class StorageService {
 
     const shifts = this.getShifts();
     const newShift: CashierShift = {
-      id: `shift-${Date.now()}`,
+      id: generateUniqueId('shift'),
       storeId,
       cashierId,
       cashierName,
@@ -2056,15 +2815,19 @@ export class StorageService {
     setJSON(KEYS.SHIFTS, shifts);
     setJSON(KEYS.ACTIVE_SHIFT_ID, newShift.id);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('shifts').upsert({
-        id: newShift.id,
-        store_id: newShift.storeId || '',
-        status: newShift.status,
-        data: sanitizeForCloud(newShift),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: newShift.id,
+      store_id: newShift.storeId || '',
+      status: newShift.status,
+      data: sanitizeForCloud(newShift),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('shifts').upsert(rowPayload), 'Open shift');
+      },
+      { table: 'shifts', op: 'upsert', rowId: newShift.id, payload: rowPayload }
+    );
 
     this.logAudit(cashierName, 'Cashier', `فتح وردية كاشير لمتجر ${storeId}`, newShift.id, '', `عهدة البداية: ${openingCash}`);
     return newShift;
@@ -2086,15 +2849,19 @@ export class StorageService {
     shifts[idx] = shift;
     setJSON(KEYS.SHIFTS, shifts);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('shifts').upsert({
-        id: shift.id,
-        store_id: shift.storeId || '',
-        status: shift.status,
-        data: sanitizeForCloud(shift),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: shift.id,
+      store_id: shift.storeId || '',
+      status: shift.status,
+      data: sanitizeForCloud(shift),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('shifts').upsert(rowPayload), 'Record shift sale');
+      },
+      { table: 'shifts', op: 'upsert', rowId: shift.id, payload: rowPayload }
+    );
   }
 
   static closeShift(shiftId: string, actualCash: number, notes?: string): CashierShift {
@@ -2113,15 +2880,19 @@ export class StorageService {
     setJSON(KEYS.SHIFTS, shifts);
     setJSON(KEYS.ACTIVE_SHIFT_ID, null);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('shifts').upsert({
-        id: shift.id,
-        store_id: shift.storeId || '',
-        status: shift.status,
-        data: sanitizeForCloud(shift),
-        updated_at: shift.endTime,
-      });
-    });
+    const rowPayload = {
+      id: shift.id,
+      store_id: shift.storeId || '',
+      status: shift.status,
+      data: sanitizeForCloud(shift),
+      updated_at: shift.endTime,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('shifts').upsert(rowPayload), 'Close shift');
+      },
+      { table: 'shifts', op: 'upsert', rowId: shift.id, payload: rowPayload }
+    );
 
     this.logAudit(
       shift.cashierName,
@@ -2155,8 +2926,8 @@ export class StorageService {
     }));
 
     const session: StockCountSession = {
-      id: `count-${Date.now()}`,
-      sessionNumber: `STK-${Date.now().toString().slice(-6)}`,
+      id: generateUniqueId('count'),
+      sessionNumber: generateDocNumber('STK'),
       storeId,
       startedAt: new Date().toISOString(),
       status: 'in_progress',
@@ -2168,15 +2939,19 @@ export class StorageService {
     counts.unshift(session);
     setJSON(KEYS.STOCK_COUNTS, counts);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('stock_counts').upsert({
-        id: session.id,
-        store_id: session.storeId || '',
-        status: session.status,
-        data: sanitizeForCloud(session),
-        updated_at: session.startedAt,
-      });
-    });
+    const rowPayload = {
+      id: session.id,
+      store_id: session.storeId || '',
+      status: session.status,
+      data: sanitizeForCloud(session),
+      updated_at: session.startedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('stock_counts').upsert(rowPayload), 'Start stock count');
+      },
+      { table: 'stock_counts', op: 'upsert', rowId: session.id, payload: rowPayload }
+    );
 
     this.logAudit(conductedBy, 'Inventory Manager', `بدء جلسة جرد لمتجر ${storeId}`, session.id);
     return session;
@@ -2196,15 +2971,19 @@ export class StorageService {
     counts[idx] = session;
     setJSON(KEYS.STOCK_COUNTS, counts);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('stock_counts').upsert({
-        id: session.id,
-        store_id: session.storeId || '',
-        status: session.status,
-        data: sanitizeForCloud(session),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: session.id,
+      store_id: session.storeId || '',
+      status: session.status,
+      data: sanitizeForCloud(session),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('stock_counts').upsert(rowPayload), 'Update stock count');
+      },
+      { table: 'stock_counts', op: 'upsert', rowId: session.id, payload: rowPayload }
+    );
     return session;
   }
 
@@ -2234,15 +3013,19 @@ export class StorageService {
     counts[idx] = session;
     setJSON(KEYS.STOCK_COUNTS, counts);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('stock_counts').upsert({
-        id: session.id,
-        store_id: session.storeId || '',
-        status: session.status,
-        data: sanitizeForCloud(session),
-        updated_at: session.completedAt,
-      });
-    });
+    const rowPayload = {
+      id: session.id,
+      store_id: session.storeId || '',
+      status: session.status,
+      data: sanitizeForCloud(session),
+      updated_at: session.completedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('stock_counts').upsert(rowPayload), 'Reconcile stock count');
+      },
+      { table: 'stock_counts', op: 'upsert', rowId: session.id, payload: rowPayload }
+    );
 
     this.logAudit(approvedBy, 'Owner', `اعتماد وتسوية جلسة الجرد ${session.sessionNumber}`, session.id);
     return session;
@@ -2250,7 +3033,7 @@ export class StorageService {
 
   // Suppliers & Purchase Orders (Synced to Supabase)
   static getSuppliers(): Supplier[] {
-    return getJSON<Supplier[]>(KEYS.SUPPLIERS, INITIAL_SUPPLIERS);
+    return getJSON<Supplier[]>(KEYS.SUPPLIERS, isSupabaseConfigured ? [] : INITIAL_SUPPLIERS);
   }
 
   static saveSupplier(sup: Supplier): Supplier {
@@ -2260,43 +3043,54 @@ export class StorageService {
     else list.unshift(sup);
     setJSON(KEYS.SUPPLIERS, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('suppliers').upsert({
-        id: sup.id,
-        data: sanitizeForCloud(sup),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: sup.id,
+      data: sanitizeForCloud(sup),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('suppliers').upsert(rowPayload), 'Save supplier');
+      },
+      { table: 'suppliers', op: 'upsert', rowId: sup.id, payload: rowPayload }
+    );
     return sup;
   }
 
   static getPurchaseOrders(storeId?: StoreId): PurchaseOrder[] {
-    const list = getJSON<PurchaseOrder[]>(KEYS.PURCHASE_ORDERS, INITIAL_PURCHASE_ORDERS);
+    const list = getJSON<PurchaseOrder[]>(
+      KEYS.PURCHASE_ORDERS,
+      isSupabaseConfigured ? [] : INITIAL_PURCHASE_ORDERS
+    );
     if (storeId) return list.filter((p) => p.storeId === storeId);
     return list;
   }
 
   static createPurchaseOrder(data: Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt'>): PurchaseOrder {
     const list = this.getPurchaseOrders();
-    const poNumber = `PO-${Date.now().toString().slice(-6)}`;
+    const poNumber = generateDocNumber('PO');
     const newPO: PurchaseOrder = {
       ...data,
-      id: `po-${Date.now()}`,
+      id: generateUniqueId('po'),
       poNumber,
       createdAt: new Date().toISOString(),
     };
     list.unshift(newPO);
     setJSON(KEYS.PURCHASE_ORDERS, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('purchase_orders').upsert({
-        id: newPO.id,
-        store_id: newPO.storeId || '',
-        status: newPO.status || 'draft',
-        data: sanitizeForCloud(newPO),
-        updated_at: newPO.createdAt,
-      });
-    });
+    const rowPayload = {
+      id: newPO.id,
+      store_id: newPO.storeId || '',
+      status: newPO.status || 'draft',
+      data: sanitizeForCloud(newPO),
+      updated_at: newPO.createdAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('purchase_orders').upsert(rowPayload), 'Create purchase order');
+      },
+      { table: 'purchase_orders', op: 'upsert', rowId: newPO.id, payload: rowPayload }
+    );
     return newPO;
   }
 
@@ -2325,15 +3119,19 @@ export class StorageService {
     list[idx] = po;
     setJSON(KEYS.PURCHASE_ORDERS, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('purchase_orders').upsert({
-        id: po.id,
-        store_id: po.storeId || '',
-        status: po.status,
-        data: sanitizeForCloud(po),
-        updated_at: po.receivedAt,
-      });
-    });
+    const rowPayload = {
+      id: po.id,
+      store_id: po.storeId || '',
+      status: po.status,
+      data: sanitizeForCloud(po),
+      updated_at: po.receivedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('purchase_orders').upsert(rowPayload), 'Receive purchase order');
+      },
+      { table: 'purchase_orders', op: 'upsert', rowId: po.id, payload: rowPayload }
+    );
 
     this.logAudit(actorName, 'Inventory Manager', `استلام وتخزين أمر شراء ${po.poNumber}`, po.id, 'ordered', 'received');
     return po;
@@ -2346,10 +3144,10 @@ export class StorageService {
 
   static processReturn(data: Omit<ReturnRecord, 'id' | 'returnNumber' | 'createdAt'>, actorName: string): ReturnRecord {
     const list = this.getReturns();
-    const returnNumber = `RET-${Date.now().toString().slice(-6)}`;
+    const returnNumber = generateDocNumber('RET');
     const ret: ReturnRecord = {
       ...data,
-      id: `ret-${Date.now()}`,
+      id: generateUniqueId('ret'),
       returnNumber,
       createdAt: new Date().toISOString(),
     };
@@ -2368,13 +3166,17 @@ export class StorageService {
     list.unshift(ret);
     setJSON(KEYS.RETURNS, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('returns').upsert({
-        id: ret.id,
-        data: sanitizeForCloud(ret),
-        created_at: ret.createdAt,
-      });
-    });
+    const rowPayload = {
+      id: ret.id,
+      data: sanitizeForCloud(ret),
+      created_at: ret.createdAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('returns').upsert(rowPayload), 'Process return');
+      },
+      { table: 'returns', op: 'upsert', rowId: ret.id, payload: rowPayload }
+    );
 
     this.logAudit(actorName, 'Cashier', `تسجيل مرتجع ${returnNumber}`, ret.id, '', `${data.refundAmount}`);
     return ret;
@@ -2385,25 +3187,31 @@ export class StorageService {
     return getJSON<DeliveryRecord[]>(KEYS.DELIVERIES, []);
   }
 
-  static createDelivery(data: Omit<DeliveryRecord, 'id' | 'updatedAt'>): DeliveryRecord {
+  static createDelivery(data: Omit<DeliveryRecord, 'id' | 'updatedAt'>, syncToCloud = true): DeliveryRecord {
     const list = this.getDeliveries();
     const delivery: DeliveryRecord = {
       ...data,
-      id: `del-${Date.now()}`,
+      id: generateUniqueId('del'),
       updatedAt: new Date().toISOString(),
     };
     list.unshift(delivery);
     setJSON(KEYS.DELIVERIES, list);
 
-    withPublicCloud(async (client) => {
-      await client.from('deliveries').upsert({
+    if (syncToCloud) {
+      const rowPayload = {
         id: delivery.id,
         order_id: delivery.orderId || '',
         status: delivery.status || 'waiting',
         data: sanitizeForCloud(delivery),
         updated_at: delivery.updatedAt,
-      });
-    });
+      };
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('deliveries').upsert(rowPayload), 'Create delivery');
+        },
+        { table: 'deliveries', op: 'upsert', rowId: delivery.id, payload: rowPayload }
+      );
+    }
     return delivery;
   }
 
@@ -2428,15 +3236,19 @@ export class StorageService {
     list[idx] = d;
     setJSON(KEYS.DELIVERIES, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('deliveries').upsert({
-        id: d.id,
-        order_id: d.orderId || '',
-        status: d.status,
-        data: sanitizeForCloud(d),
-        updated_at: d.updatedAt,
-      });
-    });
+    const rowPayload = {
+      id: d.id,
+      order_id: d.orderId || '',
+      status: d.status,
+      data: sanitizeForCloud(d),
+      updated_at: d.updatedAt,
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('deliveries').upsert(rowPayload), 'Update delivery status');
+      },
+      { table: 'deliveries', op: 'upsert', rowId: d.id, payload: rowPayload }
+    );
 
     if (status === 'on_the_way') {
       this.updateOrderStatus(d.orderId, 'out_for_delivery', driverName || 'مندوب التوصيل', 'الشحنة في طريقها للعميل');
@@ -2454,7 +3266,47 @@ export class StorageService {
 
   // Coupons (Synced to Supabase)
   static getCoupons(): Coupon[] {
-    return getJSON<Coupon[]>(KEYS.COUPONS, INITIAL_COUPONS);
+    return getJSON<Coupon[]>(KEYS.COUPONS, isSupabaseConfigured ? [] : INITIAL_COUPONS);
+  }
+
+  static async validateCouponAsync(
+    code: string,
+    subtotal: number,
+    storeId?: StoreId
+  ): Promise<{ valid: boolean; discount: number; message: string; coupon?: Coupon }> {
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) {
+      return { valid: false, discount: 0, message: 'يرجى إدخال كود الكوبون' };
+    }
+
+    if (supabase && isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase.rpc('validate_coupon_public', {
+          p_code: cleanCode,
+          p_subtotal: subtotal,
+          p_store_id: storeId || null,
+        });
+        if (error) {
+          return { valid: false, discount: 0, message: 'تعذر التحقق من الكوبون عبر الخادم' };
+        }
+        const res = data as {
+          valid?: boolean;
+          discount?: number;
+          message?: string;
+          coupon?: Coupon;
+        } | null;
+        return {
+          valid: !!res?.valid,
+          discount: Number(res?.discount || 0),
+          message: res?.message || 'كوبون الخصم غير صحيح',
+          coupon: res?.coupon,
+        };
+      } catch {
+        return { valid: false, discount: 0, message: 'تعذر الاتصال بالخادم للتحقق من الكوبون' };
+      }
+    }
+
+    return this.validateCoupon(cleanCode, subtotal, storeId);
   }
 
   static validateCoupon(
@@ -2497,20 +3349,24 @@ export class StorageService {
     if (idx >= 0) list[idx] = coupon;
     else list.unshift(coupon);
     setJSON(KEYS.COUPONS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('coupons').upsert({
-        id: coupon.id,
-        active: coupon.active ?? true,
-        data: sanitizeForCloud(coupon),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: coupon.id,
+      active: coupon.active ?? true,
+      data: sanitizeForCloud(coupon),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('coupons').upsert(rowPayload), 'Save coupon');
+      },
+      { table: 'coupons', op: 'upsert', rowId: coupon.id, payload: rowPayload }
+    );
     return coupon;
   }
 
   // Offers (Synced to Supabase)
   static getOffers(): Offer[] {
-    return getJSON<Offer[]>(KEYS.OFFERS, INITIAL_OFFERS);
+    return getJSON<Offer[]>(KEYS.OFFERS, isSupabaseConfigured ? [] : INITIAL_OFFERS);
   }
 
   static saveOffer(offer: Offer): Offer {
@@ -2519,28 +3375,35 @@ export class StorageService {
     if (idx >= 0) list[idx] = offer;
     else list.unshift(offer);
     setJSON(KEYS.OFFERS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('offers').upsert({
-        id: offer.id,
-        active: offer.active ?? true,
-        data: sanitizeForCloud(offer),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: offer.id,
+      active: offer.active ?? true,
+      data: sanitizeForCloud(offer),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('offers').upsert(rowPayload), 'Save offer');
+      },
+      { table: 'offers', op: 'upsert', rowId: offer.id, payload: rowPayload }
+    );
     return offer;
   }
 
   static deleteOffer(id: string): void {
     const list = this.getOffers().filter((o) => o.id !== id);
     setJSON(KEYS.OFFERS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('offers').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('offers').delete().eq('id', id), 'Delete offer');
+      },
+      { table: 'offers', op: 'delete', rowId: id }
+    );
   }
 
   // Interactive Polls (Synced to Supabase)
   static getPolls(): Poll[] {
-    return getJSON<Poll[]>(KEYS.POLLS, INITIAL_POLLS);
+    return getJSON<Poll[]>(KEYS.POLLS, isSupabaseConfigured ? [] : INITIAL_POLLS);
   }
 
   static savePoll(poll: Poll): Poll {
@@ -2549,27 +3412,80 @@ export class StorageService {
     if (idx >= 0) list[idx] = poll;
     else list.unshift(poll);
     setJSON(KEYS.POLLS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('polls').upsert({
-        id: poll.id,
-        active: poll.active ?? true,
-        data: sanitizeForCloud(poll),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: poll.id,
+      active: poll.active ?? true,
+      data: sanitizeForCloud(poll),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('polls').upsert(rowPayload), 'Save poll');
+      },
+      { table: 'polls', op: 'upsert', rowId: poll.id, payload: rowPayload }
+    );
     return poll;
   }
 
   static deletePoll(id: string): void {
     const list = this.getPolls().filter((p) => p.id !== id);
     setJSON(KEYS.POLLS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('polls').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('polls').delete().eq('id', id), 'Delete poll');
+      },
+      { table: 'polls', op: 'delete', rowId: id }
+    );
   }
 
   static getUserPollVotes(): Record<string, string> {
     return getJSON<Record<string, string>>(KEYS.POLL_VOTES, {});
+  }
+
+  static getVoterToken(): string {
+    const existing = getJSON<string | null>(KEYS.VOTER_TOKEN, null);
+    if (existing && typeof existing === 'string' && existing.length >= 8) {
+      return existing;
+    }
+    const created = generateUniqueId('vtr');
+    setJSON(KEYS.VOTER_TOKEN, created);
+    return created;
+  }
+
+  static async voteInPollAsync(pollId: string, optionId: string): Promise<Poll | null> {
+    const votesMap = this.getUserPollVotes();
+    if (votesMap[pollId]) return null;
+
+    if (supabase && isSupabaseConfigured) {
+      const { data: rpcData, error } = await supabase.rpc('vote_in_poll', {
+        p_poll_id: pollId,
+        p_option_id: optionId,
+        p_voter_token: this.getVoterToken(),
+      });
+      if (error) {
+        throw new Error(error.message || 'تعذر تسجيل التصويت حالياً');
+      }
+      if (!rpcData) {
+        // Server rejected duplicate vote for this voter token
+        votesMap[pollId] = optionId;
+        setJSON(KEYS.POLL_VOTES, votesMap);
+        return null;
+      }
+      const updatedPoll = rpcData as Poll;
+      const polls = this.getPolls();
+      const idx = polls.findIndex((p) => p.id === pollId);
+      if (idx >= 0) {
+        polls[idx] = updatedPoll;
+      } else {
+        polls.unshift(updatedPoll);
+      }
+      setJSON(KEYS.POLLS, polls);
+      votesMap[pollId] = optionId;
+      setJSON(KEYS.POLL_VOTES, votesMap);
+      return updatedPoll;
+    }
+
+    return this.voteInPoll(pollId, optionId);
   }
 
   static voteInPoll(pollId: string, optionId: string): Poll | null {
@@ -2592,19 +3508,26 @@ export class StorageService {
     votesMap[pollId] = optionId;
     setJSON(KEYS.POLL_VOTES, votesMap);
 
-    withPublicCloud(async (client) => {
-      await client.rpc('vote_in_poll', {
-        p_poll_id: pollId,
-        p_option_id: optionId,
-      });
-    });
+    if (supabase && isSupabaseConfigured) {
+      supabase
+        .rpc('vote_in_poll', {
+          p_poll_id: pollId,
+          p_option_id: optionId,
+          p_voter_token: this.getVoterToken(),
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn('Poll vote cloud notice:', error.message);
+          }
+        });
+    }
 
     return updatedPoll;
   }
 
   // Albasha Magazine / Blog Articles (Synced to Supabase)
   static getArticles(storeId?: StoreId): MagazineArticle[] {
-    const list = getJSON<MagazineArticle[]>(KEYS.ARTICLES, INITIAL_ARTICLES);
+    const list = getJSON<MagazineArticle[]>(KEYS.ARTICLES, isSupabaseConfigured ? [] : INITIAL_ARTICLES);
     if (storeId) return list.filter((a) => a.storeId === storeId);
     return list;
   }
@@ -2615,46 +3538,57 @@ export class StorageService {
     if (idx >= 0) list[idx] = article;
     else list.unshift(article);
     setJSON(KEYS.ARTICLES, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('articles').upsert({
-        id: article.id,
-        active: article.active ?? true,
-        data: sanitizeForCloud(article),
-        updated_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: article.id,
+      active: article.active ?? true,
+      data: sanitizeForCloud(article),
+      updated_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('articles').upsert(rowPayload), 'Save article');
+      },
+      { table: 'articles', op: 'upsert', rowId: article.id, payload: rowPayload }
+    );
     return article;
   }
 
   static deleteArticle(id: string): void {
     const list = this.getArticles().filter((a) => a.id !== id);
     setJSON(KEYS.ARTICLES, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('articles').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('articles').delete().eq('id', id), 'Delete article');
+      },
+      { table: 'articles', op: 'delete', rowId: id }
+    );
   }
 
   // Expenses (Synced to Supabase)
   static getExpenses(storeId?: StoreId): Expense[] {
-    const list = getJSON<Expense[]>(KEYS.EXPENSES, INITIAL_EXPENSES);
+    const list = getJSON<Expense[]>(KEYS.EXPENSES, isSupabaseConfigured ? [] : INITIAL_EXPENSES);
     if (storeId) return list.filter((e) => e.storeId === storeId);
     return list;
   }
 
   static addExpense(expense: Omit<Expense, 'id'>): Expense {
     const list = this.getExpenses();
-    const newExp: Expense = { ...expense, id: `exp-${Date.now()}` };
+    const newExp: Expense = { ...expense, id: generateUniqueId('exp') };
     list.unshift(newExp);
     setJSON(KEYS.EXPENSES, list);
 
-    withAuthenticatedCloud(async (client) => {
-      await client.from('expenses').upsert({
-        id: newExp.id,
-        store_id: newExp.storeId || '',
-        data: sanitizeForCloud(newExp),
-        created_at: new Date().toISOString(),
-      });
-    });
+    const rowPayload = {
+      id: newExp.id,
+      store_id: newExp.storeId || '',
+      data: sanitizeForCloud(newExp),
+      created_at: new Date().toISOString(),
+    };
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('expenses').upsert(rowPayload), 'Add expense');
+      },
+      { table: 'expenses', op: 'upsert', rowId: newExp.id, payload: rowPayload }
+    );
 
     const shift = this.getActiveShift(expense.storeId);
     if (shift) {
@@ -2665,15 +3599,19 @@ export class StorageService {
       if (sIdx >= 0) {
         shifts[sIdx] = shift;
         setJSON(KEYS.SHIFTS, shifts);
-        withAuthenticatedCloud(async (client) => {
-          await client.from('shifts').upsert({
-            id: shift.id,
-            store_id: shift.storeId || '',
-            status: shift.status,
-            data: sanitizeForCloud(shift),
-            updated_at: new Date().toISOString(),
-          });
-        });
+        const shiftPayload = {
+          id: shift.id,
+          store_id: shift.storeId || '',
+          status: shift.status,
+          data: sanitizeForCloud(shift),
+          updated_at: new Date().toISOString(),
+        };
+        withAuthenticatedCloud(
+          async (client) => {
+            await checkSupabaseResult(client.from('shifts').upsert(shiftPayload), 'Update shift expense');
+          },
+          { table: 'shifts', op: 'upsert', rowId: shift.id, payload: shiftPayload }
+        );
       }
     }
 
@@ -2684,40 +3622,55 @@ export class StorageService {
   static deleteExpense(id: string): void {
     const list = this.getExpenses().filter((e) => e.id !== id);
     setJSON(KEYS.EXPENSES, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('expenses').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('expenses').delete().eq('id', id), 'Delete expense');
+      },
+      { table: 'expenses', op: 'delete', rowId: id }
+    );
   }
 
   static deleteCoupon(id: string): void {
     const list = this.getCoupons().filter((c) => c.id !== id);
     setJSON(KEYS.COUPONS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('coupons').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('coupons').delete().eq('id', id), 'Delete coupon');
+      },
+      { table: 'coupons', op: 'delete', rowId: id }
+    );
   }
 
   static deleteSupplier(id: string): void {
     const list = this.getSuppliers().filter((s) => s.id !== id);
     setJSON(KEYS.SUPPLIERS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('suppliers').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('suppliers').delete().eq('id', id), 'Delete supplier');
+      },
+      { table: 'suppliers', op: 'delete', rowId: id }
+    );
   }
 
   static deleteCustomer(id: string): void {
     const list = this.getCustomers().filter((c) => c.id !== id);
     setJSON(KEYS.CUSTOMERS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('customers').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('customers').delete().eq('id', id), 'Delete customer');
+      },
+      { table: 'customers', op: 'delete', rowId: id }
+    );
   }
 
   static deletePurchaseOrder(id: string): void {
     const list = this.getPurchaseOrders().filter((p) => p.id !== id);
     setJSON(KEYS.PURCHASE_ORDERS, list);
-    withAuthenticatedCloud(async (client) => {
-      await client.from('purchase_orders').delete().eq('id', id);
-    });
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('purchase_orders').delete().eq('id', id), 'Delete purchase order');
+      },
+      { table: 'purchase_orders', op: 'delete', rowId: id }
+    );
   }
 }

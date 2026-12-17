@@ -59,6 +59,7 @@ export const ProductDetailModal: React.FC = () => {
   const [reviewPhone, setReviewPhone] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   useEffect(() => {
     if (product) {
@@ -132,25 +133,37 @@ export const ProductDetailModal: React.FC = () => {
     showToast({ type: 'success', title: 'تم تسجيل رقمك! سنخبرك فور توفر المنتج.' });
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingReview) return;
     if (!reviewName.trim() || !reviewComment.trim()) {
       showToast({ type: 'warning', title: 'يرجى كتابة الاسم والتعليق' });
       return;
     }
-    StorageService.addProductReview({
-      productId: product.id,
-      customerName: reviewName,
-      customerPhone: reviewPhone,
-      rating: reviewRating,
-      comment: reviewComment,
-    });
-    setReviewName('');
-    setReviewPhone('');
-    setReviewComment('');
-    setReviewRating(5);
-    refreshData();
-    showToast({ type: 'success', title: 'شكراً لتقييمك! تم نشر مراجعتك بنجاح.' });
+    setIsSubmittingReview(true);
+    try {
+      await StorageService.addProductReviewAsync({
+        productId: product.id,
+        customerName: reviewName,
+        customerPhone: reviewPhone,
+        rating: reviewRating,
+        comment: reviewComment,
+      });
+      setReviewName('');
+      setReviewPhone('');
+      setReviewComment('');
+      setReviewRating(5);
+      refreshData();
+      showToast({ type: 'success', title: 'شكراً لتقييمك! تم نشر مراجعتك بنجاح.' });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'تعذر إرسال التقييم',
+        message: err instanceof Error ? err.message : 'حاول مرة أخرى',
+      });
+    } finally {
+      setIsSubmittingReview(false);
+    }
   };
 
   const relatedProducts = StorageService.getProducts({ storeId: product.storeId })
@@ -554,9 +567,10 @@ export const ProductDetailModal: React.FC = () => {
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold"
+                disabled={isSubmittingReview}
+                className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold disabled:opacity-50"
               >
-                نشر التقييم
+                {isSubmittingReview ? 'جارٍ النشر...' : 'نشر التقييم'}
               </button>
             </form>
           </div>

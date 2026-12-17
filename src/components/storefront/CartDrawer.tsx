@@ -6,7 +6,7 @@
  * Supports Aden Delivery Zones, GPS Pin Capture, Wallet Receipt Proof Upload, Loyalty Redemption & Delivery OTP
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   X,
   Plus,
@@ -30,7 +30,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { StorageService } from '../../services/storage';
+import { StorageService, generateUniqueId } from '../../services/storage';
 import { uploadMediaFile } from '../../services/mediaService';
 import { Order, CustomerLocation } from '../../types';
 
@@ -83,6 +83,17 @@ export const CartDrawer: React.FC = () => {
 
   // Loyalty Points Redemption
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
+
+  // Stable idempotency key per cart + phone attempt to prevent double orders on retries/double-clicks
+  const checkoutAttemptKeyRef = useRef<string>('');
+  const cartSignature = useMemo(
+    () => cart.map((c) => `${c.product.id}:${c.variant?.id || 'base'}:${c.quantity}`).join('|'),
+    [cart]
+  );
+
+  useEffect(() => {
+    checkoutAttemptKeyRef.current = '';
+  }, [cartSignature]);
 
   const matchedCustomer = useMemo(() => {
     if (phone.replace(/\D/g, '').length < 6) return undefined;
@@ -178,15 +189,18 @@ export const CartDrawer: React.FC = () => {
     }
   };
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
+  const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!couponInput.trim()) return;
-    applyCouponCode(couponInput.trim());
-    setCouponInput('');
+    const res = await applyCouponCode(couponInput.trim());
+    if (res.success) {
+      setCouponInput('');
+    }
   };
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!fullName.trim() || !phone.trim() || !address.trim()) {
       showToast({ type: 'warning', title: 'يرجى إدخال جميع الحقول الإلزامية (الاسم، الهاتف، العنوان)' });
       return;
@@ -194,7 +208,10 @@ export const CartDrawer: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const idempotencyKey = `checkout-${Date.now()}-${phone.trim()}`;
+      if (!checkoutAttemptKeyRef.current) {
+        checkoutAttemptKeyRef.current = generateUniqueId('chk');
+      }
+      const idempotencyKey = checkoutAttemptKeyRef.current;
 
       const orderItems = cart.map((c) => ({
         productId: c.product.id,
@@ -208,7 +225,7 @@ export const CartDrawer: React.FC = () => {
         image: c.product.mainImage,
       }));
 
-      const newOrder = StorageService.createOrder(
+      const newOrder = await StorageService.submitOrderAsync(
         {
           customerId: matchedCustomer?.id,
           customerName: fullName.trim(),
@@ -240,6 +257,7 @@ export const CartDrawer: React.FC = () => {
         idempotencyKey
       );
 
+      checkoutAttemptKeyRef.current = '';
       setCompletedOrder(newOrder);
       clearCart();
       setTransferReference('');

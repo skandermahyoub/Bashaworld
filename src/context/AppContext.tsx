@@ -103,7 +103,7 @@ interface AppContextType {
   isCartDrawerOpen: boolean;
   setIsCartDrawerOpen: (open: boolean) => void;
   appliedCoupon: Coupon | null;
-  applyCouponCode: (code: string) => { success: boolean; message: string };
+  applyCouponCode: (code: string) => Promise<{ success: boolean; message: string }>;
   removeCoupon: () => void;
   cartSubtotal: number;
   cartDiscount: number;
@@ -279,6 +279,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (isAuthLoading) return;
     const effectiveSyncRole = isActive ? realRole : null;
+    if (!effectiveSyncRole) {
+      setRefreshCounter((c) => c + 1);
+    }
 
     testSupabaseConnection().then((connected) => {
       setIsCloudConnected(connected);
@@ -452,6 +455,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  useEffect(() => {
+    return StorageService.subscribeSyncWarnings((msg) => {
+      showToast({
+        type: 'warning',
+        title: 'تنبيه المزامنة السحابية',
+        message: msg,
+      });
+    });
+  }, [showToast]);
 
   const toggleWishlist = useCallback(
     (productId: string) => {
@@ -667,8 +680,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cartTotal = Math.max(0, cartSubtotal - cartDiscount + cartShippingFee);
 
   const applyCouponCode = useCallback(
-    (code: string) => {
-      const res = StorageService.validateCoupon(code, cartSubtotal);
+    async (code: string) => {
+      const res = await StorageService.validateCouponAsync(code, cartSubtotal);
       if (res.valid && res.coupon) {
         setAppliedCoupon(res.coupon);
         showToast({ type: 'success', title: 'تم تطبيق الكوبون بنجاح!', message: res.message });

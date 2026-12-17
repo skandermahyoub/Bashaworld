@@ -83,6 +83,7 @@ import { useApp, AdminTab } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { Permission, ROLE_DEFINITIONS } from '../../types/auth';
 import { StorageService } from '../../services/storage';
+import { resolveReceiptViewUrl } from '../../services/mediaService';
 import {
   StoreId,
   Order,
@@ -123,6 +124,24 @@ export const AdminLayout: React.FC = () => {
   const [productsPage, setProductsPage] = useState<number>(1);
   const [movementsLimit, setMovementsLimit] = useState<number>(25);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState<boolean>(false);
+  const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+  const [isLoadingReceipt, setIsLoadingReceipt] = useState<boolean>(false);
+
+  const handleOpenReceipt = async (rawRef: string) => {
+    setIsLoadingReceipt(true);
+    try {
+      const signedOrSafeUrl = await resolveReceiptViewUrl(rawRef);
+      if (!signedOrSafeUrl) {
+        showToast({ type: 'error', title: 'تعذر فتح صورة الإيصال', message: 'الرابط غير صالح أو ليست لديك صلاحية الوصول' });
+        return;
+      }
+      setReceiptModalUrl(signedOrSafeUrl);
+    } catch {
+      showToast({ type: 'error', title: 'تعذر تحميل صورة الإيصال' });
+    } finally {
+      setIsLoadingReceipt(false);
+    }
+  };
 
   // Load live data from StorageService
   const products = useMemo(() => StorageService.getProducts({ storeId: selectedAdminStore === 'all' ? undefined : selectedAdminStore }), [selectedAdminStore, refreshCounter]);
@@ -908,14 +927,14 @@ export const AdminLayout: React.FC = () => {
                               </span>
                             )}
                             {order.transferReceiptUrl && (
-                              <a
-                                href={order.transferReceiptUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-300 font-bold"
+                              <button
+                                type="button"
+                                disabled={isLoadingReceipt}
+                                onClick={() => handleOpenReceipt(order.transferReceiptUrl!)}
+                                className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-300 font-bold disabled:opacity-50"
                               >
-                                عرض صورة الإيصال
-                              </a>
+                                {isLoadingReceipt ? 'جارٍ التحميل...' : 'عرض صورة الإيصال'}
+                              </button>
                             )}
                             {order.customerLocation?.mapsUrl && (
                               <a
@@ -1663,6 +1682,36 @@ export const AdminLayout: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Private Receipt Preview Modal */}
+      {receiptModalUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setReceiptModalUrl(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-zinc-900 border border-zinc-700 rounded-3xl p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+              <h3 className="text-sm font-black text-white">معاينة إيصال التحويل البنكي / المحفظة</h3>
+              <button
+                type="button"
+                onClick={() => setReceiptModalUrl(null)}
+                className="p-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-[75vh] overflow-auto rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center p-2">
+              <img
+                src={receiptModalUrl}
+                alt="إيصال التحويل"
+                className="max-w-full max-h-[68vh] object-contain rounded-xl"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

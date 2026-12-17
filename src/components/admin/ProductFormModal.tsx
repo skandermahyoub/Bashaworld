@@ -38,7 +38,7 @@ import {
   Category,
   CustomAttributeDefinition,
 } from '../../types';
-import { StorageService } from '../../services/storage';
+import { StorageService, generateUniqueId } from '../../services/storage';
 import { uploadMediaFile } from '../../services/mediaService';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -410,7 +410,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   // Variants helpers
   const addVariantGroup = () => {
     if (!newGroupName.trim()) return;
-    setVariantGroups([...variantGroups, { id: `vg-${Date.now()}`, name: newGroupName.trim(), values: [] }]);
+    setVariantGroups([...variantGroups, { id: generateUniqueId('vg'), name: newGroupName.trim(), values: [] }]);
     setNewGroupName('');
   };
 
@@ -440,7 +440,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         attributesRecord[validGroups[i].name] = val;
       });
       return {
-        id: `var-${now}-${idx}`,
+        id: generateUniqueId('var'),
         productId: activeProduct ? activeProduct.id : '',
         title: combo.join(' / '),
         sku: `${baseSku}-V${idx + 1}`,
@@ -538,7 +538,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
     setIsSaving(true);
     try {
-      const productId = activeProduct ? activeProduct.id : `prod-${Date.now()}`;
+      const productId = activeProduct ? activeProduct.id : generateUniqueId('prod');
       const totalStock =
         hasVariants && generatedVariants.length > 0
           ? generatedVariants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0)

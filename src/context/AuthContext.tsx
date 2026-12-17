@@ -5,8 +5,9 @@
  * ALBASHA WORLD - Dedicated Supabase Auth & RBAC Context
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AuthService, AuthUser } from '../services/authService';
+import { StorageService } from '../services/storage';
 import { isSupabaseConfigured } from '../services/supabase';
 import { UserProfile, UserRole, Permission, hasPermission } from '../types/auth';
 
@@ -52,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [previewRole, setPreviewRoleState] = useState<UserRole | null>(null);
+  const prevSessionRef = useRef<{ uid: string | null; isStaff: boolean }>({ uid: null, isStaff: false });
 
   const loadProfile = useCallback(async (user: AuthUser) => {
     setAuthError(null);
@@ -144,14 +146,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     try {
       await AuthService.signOut();
+      StorageService.clearSensitiveStaffData();
       setAuthUser(null);
       setUserProfile(null);
       setPreviewRoleState(null);
       setAuthError(null);
+      prevSessionRef.current = { uid: null, isStaff: false };
     } finally {
       setIsLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const currentUid = authUser?.uid || null;
+    const currentIsStaff = !!(authUser && userProfile && userProfile.active === true && userProfile.role);
+    const prev = prevSessionRef.current;
+
+    if ((prev.uid && prev.uid !== currentUid) || (prev.isStaff && !currentIsStaff)) {
+      StorageService.clearSensitiveStaffData();
+    }
+    prevSessionRef.current = { uid: currentUid, isStaff: currentIsStaff };
+  }, [isLoading, authUser, userProfile]);
 
   const isAuthenticated = !!authUser;
   const realRole: UserRole | null = userProfile?.role || null;
