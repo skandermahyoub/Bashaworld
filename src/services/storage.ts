@@ -2650,7 +2650,11 @@ export class StorageService {
     invoices.unshift(invoice);
     setJSON(KEYS.INVOICES, invoices);
 
-    this.recordShiftSale(data.shiftId, data.total, data.paymentMethod);
+    this.recordShiftSale(data.shiftId, data.total, data.paymentMethod, {
+      cashAmount: data.cashAmount,
+      cardAmount: data.cardAmount,
+      walletAmount: data.walletAmount,
+    });
     this.updateCustomerStats(data.customerId, data.total, data.storeId);
     this.logAudit(
       data.cashierName,
@@ -2721,7 +2725,11 @@ export class StorageService {
       { table: 'invoices', op: 'upsert', rowId: invoice.id, payload: rowPayload }
     );
 
-    this.recordShiftSale(data.shiftId, data.total, data.paymentMethod);
+    this.recordShiftSale(data.shiftId, data.total, data.paymentMethod, {
+      cashAmount: data.cashAmount,
+      cardAmount: data.cardAmount,
+      walletAmount: data.walletAmount,
+    });
     this.updateCustomerStats(data.customerId, data.total, data.storeId);
     this.logAudit(
       data.cashierName,
@@ -2806,6 +2814,7 @@ export class StorageService {
       totalSales: 0,
       cashSales: 0,
       cardSales: 0,
+      walletSales: 0,
       expensesTotal: 0,
       returnsTotal: 0,
       status: 'open',
@@ -2833,7 +2842,12 @@ export class StorageService {
     return newShift;
   }
 
-  static recordShiftSale(shiftId: string, amount: number, paymentMethod: string): void {
+  static recordShiftSale(
+    shiftId: string,
+    amount: number,
+    paymentMethod: string,
+    breakdown?: { cashAmount?: number; cardAmount?: number; walletAmount?: number }
+  ): void {
     const shifts = this.getShifts();
     const idx = shifts.findIndex((s) => s.id === shiftId);
     if (idx === -1) return;
@@ -2843,6 +2857,17 @@ export class StorageService {
     if (paymentMethod === 'cash') {
       shift.cashSales += amount;
       shift.expectedCash += amount;
+    } else if (paymentMethod === 'split' && breakdown) {
+      const cashPart = Math.max(0, Number(breakdown.cashAmount) || 0);
+      const walletPart = Math.max(0, Number(breakdown.walletAmount) || 0);
+      const cardPart = Math.max(0, Number(breakdown.cardAmount) || Math.max(0, amount - cashPart - walletPart));
+      shift.cashSales += cashPart;
+      shift.expectedCash += cashPart;
+      shift.cardSales += cardPart;
+      shift.walletSales = (shift.walletSales || 0) + walletPart;
+    } else if (paymentMethod === 'wallet' || paymentMethod === 'bank_transfer') {
+      shift.walletSales = (shift.walletSales || 0) + amount;
+      shift.cardSales += amount;
     } else {
       shift.cardSales += amount;
     }

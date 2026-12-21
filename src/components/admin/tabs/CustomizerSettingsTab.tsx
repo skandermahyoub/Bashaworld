@@ -52,6 +52,7 @@ export const CustomizerSettingsTab: React.FC = () => {
     toggleThemeMode,
     activeCurrency,
     setActiveCurrency,
+    confirmAction,
   } = useApp();
   const { can, realRole } = useAuth();
 
@@ -163,10 +164,17 @@ export const CustomizerSettingsTab: React.FC = () => {
       showToast({ type: 'error', title: 'غير مصرح', message: 'استعادة البيانات متاحة لمالك النظام فقط.' });
       return;
     }
-    if (!window.confirm('هل أنت متأكد من رغبتك في إعادة ضبط كامل البيانات وحذف العمليات التجريبية؟')) return;
-    StorageService.resetDemoData();
-    refreshData();
-    showToast({ type: 'info', title: 'تمت استعادة البيانات الافتراضية بنجاح' });
+    confirmAction({
+      title: 'إعادة ضبط البيانات التجريبية',
+      message: 'هل أنت متأكد من رغبتك في إعادة ضبط كامل البيانات وحذف العمليات التجريبية؟',
+      confirmLabel: 'إعادة الضبط',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.resetDemoData();
+        refreshData();
+        showToast({ type: 'info', title: 'تمت استعادة البيانات الافتراضية بنجاح' });
+      },
+    });
   };
 
   return (

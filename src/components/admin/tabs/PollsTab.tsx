@@ -13,7 +13,7 @@ import { StorageService } from '../../../services/storage';
 import { Poll, PollOption } from '../../../types';
 
 export const PollsTab: React.FC = () => {
-  const { refreshData, refreshCounter, showToast } = useApp();
+  const { refreshData, refreshCounter, showToast, confirmAction } = useApp();
   const { can } = useAuth();
 
   const polls = useMemo(() => StorageService.getPolls(), [refreshCounter]);
@@ -91,10 +91,17 @@ export const PollsTab: React.FC = () => {
   };
 
   const handleDelete = (id: string) => {
-    if (!window.confirm('هل تريد حذف هذا الاستطلاع؟')) return;
-    StorageService.deletePoll(id);
-    refreshData();
-    showToast({ type: 'info', title: 'تم حذف الاستطلاع' });
+    confirmAction({
+      title: 'حذف الاستطلاع',
+      message: 'هل تريد حذف هذا الاستطلاع نهائياً؟',
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deletePoll(id);
+        refreshData();
+        showToast({ type: 'info', title: 'تم حذف الاستطلاع' });
+      },
+    });
   };
 
   return (

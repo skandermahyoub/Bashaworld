@@ -30,7 +30,7 @@ const EXPENSE_CATEGORIES: Array<{ id: Expense['category']; label: string }> = [
 ];
 
 export const ExpensesTab: React.FC = () => {
-  const { stores, refreshCounter, refreshData, showToast, formatPrice, currentUser } = useApp();
+  const { stores, refreshCounter, refreshData, showToast, formatPrice, currentUser, confirmAction } = useApp();
   const { can } = useAuth();
   const expenses = useMemo(() => StorageService.getExpenses(), [refreshCounter]);
 
@@ -127,10 +127,17 @@ export const ExpensesTab: React.FC = () => {
 
   const handleDeleteExpense = (id: string, title: string) => {
     if (!canManageExpenses) return;
-    if (!window.confirm(`هل أنت متأكد من حذف المصروف "${title}"؟`)) return;
-    StorageService.deleteExpense(id);
-    refreshData();
-    showToast({ type: 'info', title: `تم حذف المصروف "${title}"` });
+    confirmAction({
+      title: 'حذف مصروف',
+      message: `هل أنت متأكد من حذف المصروف "${title}"؟`,
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteExpense(id);
+        refreshData();
+        showToast({ type: 'info', title: `تم حذف المصروف "${title}"` });
+      },
+    });
   };
 
   return (

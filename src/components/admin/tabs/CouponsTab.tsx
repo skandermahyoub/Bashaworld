@@ -24,7 +24,7 @@ import { StorageService } from '../../../services/storage';
 import { Coupon } from '../../../types';
 
 export const CouponsTab: React.FC = () => {
-  const { refreshCounter, refreshData, showToast, formatPrice } = useApp();
+  const { refreshCounter, refreshData, showToast, formatPrice, confirmAction } = useApp();
   const { can } = useAuth();
   const coupons = useMemo(() => StorageService.getCoupons(), [refreshCounter]);
 
@@ -126,10 +126,17 @@ export const CouponsTab: React.FC = () => {
 
   const handleDelete = (id: string, code: string) => {
     if (!canManageCoupons) return;
-    if (!window.confirm(`هل أنت متأكد من حذف كوبون الخصم "${code}"؟`)) return;
-    StorageService.deleteCoupon(id);
-    refreshData();
-    showToast({ type: 'info', title: `تم حذف الكوبون "${code}"` });
+    confirmAction({
+      title: 'حذف كوبون الخصم',
+      message: `هل أنت متأكد من حذف كوبون الخصم "${code}"؟`,
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteCoupon(id);
+        refreshData();
+        showToast({ type: 'info', title: `تم حذف الكوبون "${code}"` });
+      },
+    });
   };
 
   const handleToggleActive = (c: Coupon) => {

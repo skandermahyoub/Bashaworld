@@ -24,7 +24,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { PaymentWallet } from '../../../types';
 
 export const WalletsTab: React.FC = () => {
-  const { settings, updateSettings, showToast } = useApp();
+  const { settings, updateSettings, showToast, confirmAction } = useApp();
   const { can } = useAuth();
   const wallets = settings.paymentWallets || [];
 
@@ -121,14 +121,20 @@ export const WalletsTab: React.FC = () => {
   };
 
   const handleDelete = (walletId: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف وسيلة الدفع هذه؟')) return;
-
-    const filtered = wallets.filter((w) => w.id !== walletId);
-    updateSettings({
-      ...settings,
-      paymentWallets: filtered,
+    confirmAction({
+      title: 'حذف وسيلة الدفع',
+      message: 'هل أنت متأكد من حذف وسيلة الدفع هذه؟',
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        const filtered = wallets.filter((w) => w.id !== walletId);
+        updateSettings({
+          ...settings,
+          paymentWallets: filtered,
+        });
+        showToast({ type: 'info', title: 'تم حذف وسيلة الدفع' });
+      },
     });
-    showToast({ type: 'info', title: 'تم حذف وسيلة الدفع' });
   };
 
   const handleToggleActive = (walletId: string) => {

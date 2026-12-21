@@ -115,6 +115,7 @@ export const AdminLayout: React.FC = () => {
     refreshCounter,
     setSelectedProductForModal,
     formatPrice,
+    confirmAction,
   } = useApp();
 
   const { can, role, realRole, isAuthenticated, userProfile } = useAuth();
@@ -418,11 +419,17 @@ export const AdminLayout: React.FC = () => {
       showToast({ type: 'error', title: 'فقط مالك النظام يمكنه استعادة البيانات الافتراضية' });
       return;
     }
-    if (window.confirm('هل أنت متأكد من رغبتك في إعادة تعيين كافة البيانات إلى الحالة الافتراضية؟')) {
-      StorageService.resetToDefaults();
-      refreshData();
-      showToast({ type: 'info', title: 'تمت استعادة البيانات الافتراضية بنجاح' });
-    }
+    confirmAction({
+      title: 'استعادة البيانات الافتراضية',
+      message: 'هل أنت متأكد من رغبتك في إعادة تعيين كافة البيانات إلى الحالة الافتراضية؟',
+      confirmLabel: 'استعادة الآن',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.resetToDefaults();
+        refreshData();
+        showToast({ type: 'info', title: 'تمت استعادة البيانات الافتراضية بنجاح' });
+      },
+    });
   };
 
   // Top-level RBAC Access Guard
@@ -1656,7 +1663,7 @@ export const AdminLayout: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-zinc-400 mb-1">سعر تكلفة الوحدة (ر.س):</label>
+                <label className="block text-zinc-400 mb-1">سعر تكلفة الوحدة ({settings.currency || 'ر.ي'}):</label>
                 <input
                   type="number"
                   value={poCost}

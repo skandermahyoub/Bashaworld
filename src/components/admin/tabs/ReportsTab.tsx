@@ -23,6 +23,8 @@ import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
 import { StoreId } from '../../../types';
+import { exportWorkbookToXlsx } from '../../../utils/excelExport';
+import { getOrderStatusLabel, getPaymentMethodLabel } from '../../../utils/orderStatus';
 
 function matchesPeriod(isoDate: string, period: 'today' | '7days' | 'month' | 'year' | 'all'): boolean {
   if (period === 'all') return true;
@@ -181,42 +183,90 @@ export const ReportsTab: React.FC = () => {
     window.print();
   };
 
-  const handleExportCsv = () => {
-    const headers = ['النوع', 'الرقم المرجعي', 'التاريخ', 'العميل', 'طريقة الدفع', 'الإجمالي'];
-    const rows = [
-      ...filteredOrders.map((o) => [
-        'طلب أونلاين',
-        o.orderNumber,
-        o.createdAt.split('T')[0],
-        o.customerName,
-        o.paymentMethod,
-        o.total,
-      ]),
-      ...filteredInvoices.map((i) => [
-        'فاتورة كاشير POS',
-        i.invoiceNumber,
-        i.date,
-        i.customerName,
-        i.paymentMethod,
-        i.total,
-      ]),
-    ];
-
-    const csvContent =
-      '\uFEFF' +
-      [headers, ...rows]
-        .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
-        .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `albasha-financial-report-${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleExportExcel = () => {
+    const today = new Date().toISOString().split('T')[0];
+    exportWorkbookToXlsx(`albasha-financial-report-${today}.xlsx`, [
+      {
+        name: 'ملخص الأرباح والخسائر',
+        rows: [
+          { 'البند': 'مبيعات المتجر الإلكتروني', 'القيمة': onlineRevenue },
+          { 'البند': 'مبيعات نقطة البيع (POS)', 'القيمة': posRevenue },
+          { 'البند': 'إجمالي المرتجعات', 'القيمة': -totalReturnsRefund },
+          { 'البند': 'صافي الإيرادات', 'القيمة': totalRevenue },
+          { 'البند': 'تكلفة البضاعة المباعة (COGS)', 'القيمة': -totalCOGS },
+          { 'البند': 'مجمل الربح', 'القيمة': grossProfit },
+          { 'البند': 'المصروفات التشغيلية', 'القيمة': -totalExpenses },
+          { 'البند': 'صافي الربح الفعلي', 'القيمة': netProfit },
+          { 'البند': 'هامش الربح %', 'القيمة': Number(profitMargin.toFixed(2)) },
+          { 'البند': 'ذمم الموردين الآجلة', 'القيمة': supplierPayables },
+        ],
+      },
+      {
+        name: 'الطلبات الإلكترونية',
+        rows: filteredOrders.map((o) => ({
+          'رقم الطلب': o.orderNumber,
+          'التاريخ': o.createdAt.split('T')[0],
+          'العميل': o.customerName,
+          'الهاتف': o.customerPhone,
+          'المنطقة': o.customerArea || o.customerCity,
+          'الحالة': getOrderStatusLabel(o.status),
+          'طريقة الدفع': getPaymentMethodLabel(o.paymentMethod),
+          'الخصم': o.discount,
+          'التوصيل': o.shippingFee,
+          'الإجمالي': o.total,
+        })),
+      },
+      {
+        name: 'فواتير الكاشير POS',
+        rows: filteredInvoices.map((i) => ({
+          'رقم الفاتورة': i.invoiceNumber,
+          'التاريخ': i.date,
+          'الوقت': i.time,
+          'الكاشير': i.cashierName,
+          'العميل': i.customerName,
+          'طريقة الدفع': getPaymentMethodLabel(i.paymentMethod),
+          'كاش': i.cashAmount ?? (i.paymentMethod === 'cash' ? i.total : 0),
+          'شبكة': i.cardAmount ?? (i.paymentMethod === 'card' ? i.total : 0),
+          'محفظة': i.walletAmount ?? (i.paymentMethod === 'wallet' ? i.total : 0),
+          'الخصم': i.discount,
+          'الإجمالي': i.total,
+        })),
+      },
+      {
+        name: 'المصروفات',
+        rows: filteredExpenses.map((e) => ({
+          'العنوان': e.title,
+          'الفئة': e.category,
+          'التاريخ': e.date,
+          'المبلغ': e.amount,
+          'بواسطة': e.createdBy,
+          'ملاحظات': e.notes || '',
+        })),
+      },
+      {
+        name: 'المرتجعات',
+        rows: filteredReturns.map((r) => ({
+          'رقم المرتجع': r.returnNumber,
+          'المنتج': r.productName,
+          'الكمية': r.quantity,
+          'السبب': r.reason,
+          'الحالة': r.condition,
+          'المبلغ المسترد': r.refundAmount,
+          'أعيد للمخزون': r.returnedToInventory ? 'نعم' : 'لا',
+        })),
+      },
+      {
+        name: 'الأكثر مبيعاً',
+        rows: topProducts.map((tp, idx) => ({
+          'الترتيب': idx + 1,
+          'المنتج': tp.nameAr,
+          'القسم': stores.find((s) => s.id === tp.storeId)?.nameAr || tp.storeId,
+          'الكمية المباعة': tp.count,
+          'سعر الوحدة': tp.unitPrice,
+          'إجمالي الإيراد': tp.totalSales,
+        })),
+      },
+    ]);
   };
 
   return (
@@ -235,11 +285,11 @@ export const ReportsTab: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-2 transition shadow-lg shadow-emerald-600/20"
           >
             <Download className="w-4 h-4" />
-            <span>تصدير Excel (CSV)</span>
+            <span>تصدير Excel (.xlsx)</span>
           </button>
           <button
             onClick={handlePrintReport}

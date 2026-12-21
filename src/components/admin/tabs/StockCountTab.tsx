@@ -12,14 +12,17 @@ import {
   CheckCircle,
   Layers,
   ShieldAlert,
+  Download,
+  Search,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
 import { StoreId, Product } from '../../../types';
+import { exportWorkbookToXlsx } from '../../../utils/excelExport';
 
 export const StockCountTab: React.FC = () => {
-  const { stores, currentUser, refreshCounter, refreshData, showToast } = useApp();
+  const { stores, currentUser, refreshCounter, refreshData, showToast, confirmAction } = useApp();
   const { can } = useAuth();
   const products = useMemo(() => StorageService.getProducts(), [refreshCounter]);
 
@@ -28,6 +31,7 @@ export const StockCountTab: React.FC = () => {
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId>('shisha');
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [isStartingNew, setIsStartingNew] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
 
   const stockSessions = StorageService.getStockCounts();
   const activeSession = stockSessions.find((s) => s.id === selectedSessionId) || stockSessions[0];
@@ -62,21 +66,51 @@ export const StockCountTab: React.FC = () => {
 
   const handleReconcile = () => {
     if (!canStockCount || !activeSession) return;
-    if (
-      !window.confirm(
-        `هل تؤكد اعتماد وتسوية جلسة الجرد ${activeSession.sessionNumber}؟ سيتم تحديث أرصدة المستودع آلياً.`
-      )
-    )
-      return;
-
-    StorageService.reconcileStockCount(activeSession.id, currentUser.name);
-    refreshData();
-    showToast({
-      type: 'success',
-      title: 'تم اعتماد وتسوية الجرد بنجاح',
-      message: 'تم تحديث أرصدة المنتجات في المستودع وقيد الفروقات في سجل الحركات المخزنية',
+    confirmAction({
+      title: 'اعتماد وتسوية جلسة الجرد',
+      message: `هل تؤكد اعتماد وتسوية جلسة الجرد ${activeSession.sessionNumber}؟ سيتم تحديث أرصدة المستودع آلياً.`,
+      confirmLabel: 'اعتماد وتسوية',
+      variant: 'warning',
+      onConfirm: () => {
+        StorageService.reconcileStockCount(activeSession.id, currentUser.name);
+        refreshData();
+        showToast({
+          type: 'success',
+          title: 'تم اعتماد وتسوية الجرد بنجاح',
+          message: 'تم تحديث أرصدة المنتجات في المستودع وقيد الفروقات في سجل الحركات المخزنية',
+        });
+      },
     });
   };
+
+  const handleExportStockCountExcel = () => {
+    if (!activeSession) return;
+    exportWorkbookToXlsx(`albasha-stock-count-${activeSession.sessionNumber}.xlsx`, [
+      {
+        name: 'جلسة الجرد',
+        rows: activeSession.items.map((item) => ({
+          'الصنف': item.productName,
+          'الباركود': item.barcode || item.sku,
+          'رصيد النظام': item.systemStock,
+          'الرصيد الفعلي': item.countedStock,
+          'الفارق': item.difference,
+          'الحالة': item.difference === 0 ? 'مطابق' : item.adjusted ? 'تمت التسوية' : 'يوجد فارق',
+        })),
+      },
+    ]);
+  };
+
+  const filteredItems = activeSession
+    ? activeSession.items.filter((item) => {
+        const q = itemSearch.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          item.productName.toLowerCase().includes(q) ||
+          (item.barcode && item.barcode.toLowerCase().includes(q)) ||
+          (item.sku && item.sku.toLowerCase().includes(q))
+        );
+      })
+    : [];
 
   const totalVarianceUnits = activeSession
     ? activeSession.items.reduce((sum, it) => sum + (it.difference || 0), 0)
@@ -203,19 +237,41 @@ export const StockCountTab: React.FC = () => {
               </p>
             </div>
 
-            {activeSession.status !== 'approved' ? (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={handleReconcile}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 transition flex items-center gap-2"
+                onClick={handleExportStockCountExcel}
+                className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition"
               >
-                <CheckCircle className="w-4 h-4" />
-                <span>اعتماد وتسوية الفروقات آلياً</span>
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                <span>تصدير Excel</span>
               </button>
-            ) : (
-              <div className="text-left text-xs font-mono text-emerald-400 font-bold">
-                تم الاعتماد بواسطة: {activeSession.approvedBy}
-              </div>
-            )}
+
+              {activeSession.status !== 'approved' ? (
+                <button
+                  onClick={handleReconcile}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 transition flex items-center gap-2"
+                >
+                  <CheckCircle className="w-4 h-4" />
+                  <span>اعتماد وتسوية الفروقات آلياً</span>
+                </button>
+              ) : (
+                <div className="text-left text-xs font-mono text-emerald-400 font-bold">
+                  تم الاعتماد بواسطة: {activeSession.approvedBy}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Search / Barcode filter */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={itemSearch}
+              onChange={(e) => setItemSearch(e.target.value)}
+              placeholder="ابحث بالاسم أو امسح باركود الصنف لتسهيل الجرد..."
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-pink-500"
+            />
           </div>
 
           {/* Items Count Table */}
@@ -232,7 +288,7 @@ export const StockCountTab: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
-                {activeSession.items.map((item) => {
+                {filteredItems.map((item) => {
                   return (
                     <tr key={item.productId} className="hover:bg-zinc-800/30">
                       <td className="p-3 font-bold text-white text-sm">{item.productName}</td>

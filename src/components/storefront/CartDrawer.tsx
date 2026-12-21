@@ -243,7 +243,12 @@ export const CartDrawer: React.FC = () => {
           couponCode: appliedCoupon?.code,
           shippingFee: effectiveShippingFee,
           total: effectiveTotal,
-          paymentMethod: selectedWalletId === 'cod' ? 'cash_on_delivery' : 'wallet',
+          paymentMethod:
+            selectedWalletId === 'cod'
+              ? 'cash_on_delivery'
+              : selectedWalletId === 'branch_pickup'
+              ? 'branch_pickup'
+              : 'wallet',
           paymentStatus: 'unpaid',
           walletName: selectedWallet?.name,
           transferReference: requiresTransferProof && transferReference.trim() ? transferReference.trim() : undefined,

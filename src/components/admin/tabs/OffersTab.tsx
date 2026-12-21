@@ -35,7 +35,7 @@ const PRESET_BANNERS = [
 ];
 
 export const OffersTab: React.FC = () => {
-  const { stores, refreshData, refreshCounter, showToast } = useApp();
+  const { stores, refreshData, refreshCounter, showToast, confirmAction } = useApp();
   const { can } = useAuth();
 
   const offers = useMemo(() => StorageService.getOffers(), [refreshCounter]);
@@ -137,10 +137,17 @@ export const OffersTab: React.FC = () => {
   };
 
   const handleDelete = (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا العرض الإعلاني؟')) return;
-    StorageService.deleteOffer(id);
-    refreshData();
-    showToast({ type: 'info', title: 'تم حذف العرض' });
+    confirmAction({
+      title: 'حذف العرض الإعلاني',
+      message: 'هل أنت متأكد من حذف هذا العرض الإعلاني؟',
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteOffer(id);
+        refreshData();
+        showToast({ type: 'info', title: 'تم حذف العرض' });
+      },
+    });
   };
 
   const toggleActive = (offer: Offer) => {

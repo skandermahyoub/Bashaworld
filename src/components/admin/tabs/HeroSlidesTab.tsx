@@ -26,7 +26,7 @@ import { uploadMediaFile } from '../../../services/mediaService';
 import { HeroSlide, StoreId } from '../../../types';
 
 export const HeroSlidesTab: React.FC = () => {
-  const { settings, updateSettings, showToast, stores } = useApp();
+  const { settings, updateSettings, showToast, stores, confirmAction } = useApp();
   const { can } = useAuth();
   const slides = settings.heroSlides || [];
 
@@ -153,14 +153,20 @@ export const HeroSlidesTab: React.FC = () => {
   };
 
   const handleDelete = (slideId: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذه الشريحة من السلايدر؟')) return;
-
-    const filtered = slides.filter((s) => s.id !== slideId);
-    updateSettings({
-      ...settings,
-      heroSlides: filtered,
+    confirmAction({
+      title: 'حذف شريحة العرض',
+      message: 'هل أنت متأكد من حذف هذه الشريحة من السلايدر؟',
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        const filtered = slides.filter((s) => s.id !== slideId);
+        updateSettings({
+          ...settings,
+          heroSlides: filtered,
+        });
+        showToast({ type: 'info', title: 'تم حذف الشريحة' });
+      },
     });
-    showToast({ type: 'info', title: 'تم حذف الشريحة' });
   };
 
   const handleToggleActive = (slideId: string) => {

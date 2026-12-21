@@ -182,10 +182,16 @@ export const ComparePage: React.FC = () => {
                 </td>
                 {comparedProducts.map((p) => (
                   <td key={p.id} className="p-4 border-r border-zinc-200 dark:border-zinc-800">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-600 dark:text-pink-400 font-bold">
-                      <Star className="w-3.5 h-3.5 fill-current" />
-                      {p.averageRating || 4.8}
-                    </span>
+                    {p.averageRating ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-600 dark:text-pink-400 font-bold">
+                        <Star className="w-3.5 h-3.5 fill-current" />
+                        {p.averageRating}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-[11px] font-bold">
+                        جديد
+                      </span>
+                    )}
                   </td>
                 ))}
               </tr>

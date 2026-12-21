@@ -36,7 +36,7 @@ const PRESET_COVERS = [
 ];
 
 export const MagazineTab: React.FC = () => {
-  const { stores, refreshData, refreshCounter, showToast, formatPrice } = useApp();
+  const { stores, refreshData, refreshCounter, showToast, formatPrice, confirmAction } = useApp();
   const { can } = useAuth();
 
   const articles = useMemo(() => StorageService.getArticles(), [refreshCounter]);
@@ -160,10 +160,17 @@ export const MagazineTab: React.FC = () => {
   };
 
   const handleDelete = (id: string) => {
-    if (!window.confirm('هل تريد حذف هذا المقال نهائياً؟')) return;
-    StorageService.deleteArticle(id);
-    refreshData();
-    showToast({ type: 'info', title: 'تم حذف المقال' });
+    confirmAction({
+      title: 'حذف المقال',
+      message: 'هل تريد حذف هذا المقال نهائياً من مجلة الباشا؟',
+      confirmLabel: 'حذف نهائي',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteArticle(id);
+        refreshData();
+        showToast({ type: 'info', title: 'تم حذف المقال' });
+      },
+    });
   };
 
   const filteredProductsForPicker = allProducts.filter((p) => {

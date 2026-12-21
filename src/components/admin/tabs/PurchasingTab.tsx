@@ -23,7 +23,7 @@ import { StorageService } from '../../../services/storage';
 import { PurchaseOrder, StoreId } from '../../../types';
 
 export const PurchasingTab: React.FC = () => {
-  const { stores, refreshCounter, refreshData, showToast, formatPrice, currentUser } = useApp();
+  const { stores, refreshCounter, refreshData, showToast, formatPrice, currentUser, confirmAction } = useApp();
   const { can } = useAuth();
 
   const purchaseOrders = useMemo(() => StorageService.getPurchaseOrders(), [refreshCounter]);
@@ -169,21 +169,35 @@ export const PurchasingTab: React.FC = () => {
   };
 
   const handleReceivePO = (po: PurchaseOrder) => {
-    if (!window.confirm(`هل تؤكد استلام كامل شحنة أمر التوريد ${po.poNumber} وإضافتها للمخزون آليًا؟`)) return;
-    StorageService.receivePurchaseOrder(po.id, currentUser.name);
-    refreshData();
-    showToast({
-      type: 'success',
-      title: 'تم استلام الشحنة بنجاح',
-      message: 'تمت زيادة كميات المنتجات في المخزون وتسجيل الحركات المخزنية',
+    confirmAction({
+      title: 'استلام أمر التوريد',
+      message: `هل تؤكد استلام كامل شحنة أمر التوريد ${po.poNumber} وإضافتها للمخزون آلياً؟`,
+      confirmLabel: 'تأكيد الاستلام',
+      variant: 'default',
+      onConfirm: () => {
+        StorageService.receivePurchaseOrder(po.id, currentUser.name);
+        refreshData();
+        showToast({
+          type: 'success',
+          title: 'تم استلام الشحنة بنجاح',
+          message: 'تمت زيادة كميات المنتجات في المخزون وتسجيل الحركات المخزنية',
+        });
+      },
     });
   };
 
   const handleDeletePO = (id: string, poNumber: string) => {
-    if (!window.confirm(`هل أنت متأكد من حذف أمر الشراء ${poNumber}؟`)) return;
-    StorageService.deletePurchaseOrder(id);
-    refreshData();
-    showToast({ type: 'info', title: `تم حذف أمر الشراء ${poNumber}` });
+    confirmAction({
+      title: 'حذف أمر الشراء',
+      message: `هل أنت متأكد من حذف أمر الشراء ${poNumber}؟`,
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deletePurchaseOrder(id);
+        refreshData();
+        showToast({ type: 'info', title: `تم حذف أمر الشراء ${poNumber}` });
+      },
+    });
   };
 
   return (

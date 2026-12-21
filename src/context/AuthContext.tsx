@@ -36,6 +36,7 @@ export interface AuthContextType {
     displayName?: string
   ) => Promise<{ needsEmailConfirmation: boolean }>;
   signInWithGoogle: () => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 
@@ -142,6 +143,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const resetPassword = useCallback(async (email: string) => {
+    setAuthError(null);
+    try {
+      await AuthService.resetPasswordForEmail(email);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر إرسال رابط إعادة تعيين كلمة المرور';
+      setAuthError(msg);
+      throw err;
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -219,6 +231,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithEmail,
         signUpWithEmail,
         signInWithGoogle,
+        resetPassword,
         signOut,
         refreshProfile,
         canUseUiPreview,

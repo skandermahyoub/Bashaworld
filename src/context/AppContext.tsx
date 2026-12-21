@@ -20,6 +20,7 @@ import {
 import { StorageService } from '../services/storage';
 import { testSupabaseConnection } from '../services/supabase';
 import { useAuth } from './AuthContext';
+import { ConfirmDialog, ConfirmDialogState } from '../components/common/ConfirmDialog';
 
 export type MainView = 'storefront' | 'track' | 'account' | 'wishlist' | 'compare' | 'pos' | 'admin';
 export type AdminTab =
@@ -121,6 +122,15 @@ interface AppContextType {
   setIsGlobalSearchOpen: (open: boolean) => void;
 
   isCloudConnected: boolean;
+
+  confirmAction: (opts: {
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    variant?: 'danger' | 'warning' | 'default';
+    onConfirm: () => void;
+  }) => void;
 }
 
 const VALID_STORES: StoreId[] = ['shisha', 'vape', 'perfume', 'boutique', 'pets'];
@@ -699,6 +709,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast({ type: 'info', title: 'تم إزالة كوبون الخصم' });
   }, [showToast]);
 
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState>({
+    open: false,
+    title: '',
+    message: '',
+  });
+
+  const confirmAction = useCallback(
+    (opts: {
+      title: string;
+      message: string;
+      confirmLabel?: string;
+      cancelLabel?: string;
+      variant?: 'danger' | 'warning' | 'default';
+      onConfirm: () => void;
+    }) => {
+      setConfirmState({
+        open: true,
+        title: opts.title,
+        message: opts.message,
+        confirmLabel: opts.confirmLabel,
+        cancelLabel: opts.cancelLabel,
+        variant: opts.variant || 'danger',
+        onConfirm: opts.onConfirm,
+      });
+    },
+    []
+  );
+
+  const handleConfirmCancel = useCallback(() => {
+    setConfirmState((prev) => ({ ...prev, open: false, onConfirm: undefined }));
+  }, []);
+
+  const handleConfirmAccept = useCallback(() => {
+    const fn = confirmState.onConfirm;
+    setConfirmState((prev) => ({ ...prev, open: false, onConfirm: undefined }));
+    if (fn) fn();
+  }, [confirmState]);
+
   return (
     <AppContext.Provider
       value={{
@@ -756,9 +804,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isGlobalSearchOpen,
         setIsGlobalSearchOpen,
         isCloudConnected,
+        confirmAction,
       }}
     >
       {children}
+      <ConfirmDialog
+        state={confirmState}
+        onCancel={handleConfirmCancel}
+        onAccept={handleConfirmAccept}
+      />
     </AppContext.Provider>
   );
 };

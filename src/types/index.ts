@@ -301,7 +301,7 @@ export interface Order {
   shippingFee: number;
   total: number;
   status: OrderStatus;
-  paymentMethod: 'cash_on_delivery' | 'card' | 'bank_transfer' | 'wallet';
+  paymentMethod: 'cash_on_delivery' | 'card' | 'bank_transfer' | 'wallet' | 'branch_pickup';
   paymentStatus: 'unpaid' | 'paid' | 'refunded';
   walletName?: string;
   transferReference?: string;
@@ -344,6 +344,10 @@ export interface Invoice {
   shippingFee?: number;
   total: number;
   paymentMethod: 'cash' | 'card' | 'bank_transfer' | 'wallet' | 'split';
+  cashAmount?: number;
+  cardAmount?: number;
+  walletAmount?: number;
+  walletName?: string;
   paidAmount: number;
   remainingAmount?: number;
   changeAmount?: number;
@@ -370,6 +374,7 @@ export interface CashierShift {
   totalSales: number;
   cashSales: number;
   cardSales: number;
+  walletSales?: number;
   expensesTotal: number;
   returnsTotal: number;
   status: 'open' | 'closed';

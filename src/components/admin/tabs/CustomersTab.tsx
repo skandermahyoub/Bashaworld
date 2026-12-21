@@ -24,7 +24,7 @@ import { StorageService } from '../../../services/storage';
 import { Customer } from '../../../types';
 
 export const CustomersTab: React.FC = () => {
-  const { refreshCounter, refreshData, showToast, formatPrice } = useApp();
+  const { refreshCounter, refreshData, showToast, formatPrice, confirmAction } = useApp();
   const { can } = useAuth();
   const customers = useMemo(() => StorageService.getCustomers(), [refreshCounter]);
 
@@ -137,10 +137,17 @@ export const CustomersTab: React.FC = () => {
 
   const handleDeleteCustomer = (id: string, name: string) => {
     if (!canManageCustomers) return;
-    if (!window.confirm(`هل أنت متأكد من رغبتك في حذف العميل "${name}"؟`)) return;
-    StorageService.deleteCustomer(id);
-    refreshData();
-    showToast({ type: 'info', title: `تم حذف العميل "${name}"` });
+    confirmAction({
+      title: 'حذف عميل',
+      message: `هل أنت متأكد من رغبتك في حذف العميل "${name}"؟`,
+      confirmLabel: 'حذف العميل',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteCustomer(id);
+        refreshData();
+        showToast({ type: 'info', title: `تم حذف العميل "${name}"` });
+      },
+    });
   };
 
   const handleSaveAdjustPoints = () => {

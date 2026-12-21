@@ -26,6 +26,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { StorageService } from '../../services/storage';
 import { Order } from '../../types';
+import { getOrderStatusLabel, getOrderStatusBadgeClass } from '../../utils/orderStatus';
 
 export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist' }> = ({
   initialTab = 'account',
@@ -40,7 +41,7 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     showToast,
     setIsCartDrawerOpen,
   } = useApp();
-  const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, signInWithGoogle, signOut, can, role } = useAuth();
+  const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, signInWithGoogle, resetPassword, signOut, can, role } = useAuth();
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPass, setAccountPass] = useState('');
   const [isSignUpMode, setIsSignUpMode] = useState(false);
@@ -88,8 +89,13 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     let added = 0;
     for (const item of order.items) {
       const prod = StorageService.getProductById(item.productId);
-      if (prod && prod.stock > 0) {
-        addToCart(prod, undefined, item.quantity);
+      if (!prod) continue;
+      const matchedVariant = item.variantId
+        ? prod.variants?.find((v) => v.id === item.variantId)
+        : undefined;
+      const availableStock = matchedVariant ? matchedVariant.stock : prod.stock;
+      if (availableStock > 0) {
+        addToCart(prod, matchedVariant, item.quantity);
         added++;
       }
     }
@@ -343,13 +349,46 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                         <Mail className="w-3.5 h-3.5" />
                         <span>{authBusy ? 'جاري التحقق...' : isSignUpMode ? 'إنشاء حساب' : 'دخول بالبريد'}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsSignUpMode((v) => !v)}
-                        className="w-full text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold"
-                      >
-                        {isSignUpMode ? 'لديك حساب؟ سجل الدخول' : 'مستخدم جديد؟ أنشئ حساباً'}
-                      </button>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsSignUpMode((v) => !v)}
+                          className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold"
+                        >
+                          {isSignUpMode ? 'لديك حساب؟ سجل الدخول' : 'مستخدم جديد؟ أنشئ حساباً'}
+                        </button>
+                        {!isSignUpMode && (
+                          <button
+                            type="button"
+                            disabled={authBusy || !isSupabaseReady}
+                            onClick={async () => {
+                              if (!accountEmail.trim()) {
+                                showToast({ type: 'warning', title: 'أدخل بريدك الإلكتروني أولاً لاستعادة كلمة المرور' });
+                                return;
+                              }
+                              try {
+                                setAuthBusy(true);
+                                await resetPassword(accountEmail.trim());
+                                showToast({
+                                  type: 'success',
+                                  title: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني',
+                                });
+                              } catch (err) {
+                                showToast({
+                                  type: 'error',
+                                  title: 'تعذر إرسال رابط الاستعادة',
+                                  message: err instanceof Error ? err.message : 'تحقق من البريد الإلكتروني',
+                                });
+                              } finally {
+                                setAuthBusy(false);
+                              }
+                            }}
+                            className="text-[10px] text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 hover:underline font-bold disabled:opacity-50"
+                          >
+                            نسيت كلمة المرور؟
+                          </button>
+                        )}
+                      </div>
                     </form>
                     <button
                       type="button"
@@ -410,7 +449,9 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
               {customerOrders.length === 0 ? (
                 <div className="p-8 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500">
                   {activePhone
-                    ? 'لا توجد طلبات مسجلة لهذا الرقم على هذا الجهاز حتى الآن.'
+                    ? isSupabaseReady
+                      ? 'لا توجد طلبات مطابقة لهذا الرقم حالياً. يمكنك أيضاً تتبع أي طلب عبر رقم الطلب من صفحة تتبع الطلب.'
+                      : 'لا توجد طلبات مسجلة لهذا الرقم على هذا الجهاز حتى الآن.'
                     : 'أدخل رقم هاتفك أعلاه لاستعراض سجل طلباتك ونقاط الولاء.'}
                 </div>
               ) : (
@@ -423,8 +464,8 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-black text-pink-600 dark:text-pink-400">{ord.orderNumber}</span>
-                          <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[10px]">
-                            {ord.status}
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getOrderStatusBadgeClass(ord.status)}`}>
+                            {getOrderStatusLabel(ord.status)}
                           </span>
                         </div>
                         <p className="text-zinc-500 dark:text-zinc-400">

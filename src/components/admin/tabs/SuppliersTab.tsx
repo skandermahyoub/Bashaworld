@@ -28,7 +28,7 @@ import { StorageService } from '../../../services/storage';
 import { Supplier, StoreId, PurchaseOrder } from '../../../types';
 
 export const SuppliersTab: React.FC = () => {
-  const { refreshCounter, refreshData, showToast, formatPrice, stores } = useApp();
+  const { refreshCounter, refreshData, showToast, formatPrice, stores, confirmAction } = useApp();
   const { can } = useAuth();
   const suppliers = useMemo(() => StorageService.getSuppliers(), [refreshCounter]);
   const purchaseOrders = useMemo(() => StorageService.getPurchaseOrders(), [refreshCounter]);
@@ -124,10 +124,17 @@ export const SuppliersTab: React.FC = () => {
   };
 
   const handleDelete = (id: string, name: string) => {
-    if (!window.confirm(`هل أنت متأكد من حذف المورد "${name}"؟`)) return;
-    StorageService.deleteSupplier(id);
-    refreshData();
-    showToast({ type: 'info', title: `تم حذف المورد "${name}"` });
+    confirmAction({
+      title: 'حذف مورد',
+      message: `هل أنت متأكد من حذف المورد "${name}"؟`,
+      confirmLabel: 'حذف المورد',
+      variant: 'danger',
+      onConfirm: () => {
+        StorageService.deleteSupplier(id);
+        refreshData();
+        showToast({ type: 'info', title: `تم حذف المورد "${name}"` });
+      },
+    });
   };
 
   const toggleStoreCategory = (storeId: StoreId) => {

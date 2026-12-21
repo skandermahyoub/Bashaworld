@@ -5,7 +5,7 @@
  * ALBASHA WORLD - Unified Commerce & Operations App Root
  */
 
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -14,15 +14,33 @@ import { FloatingSideDock } from './components/common/FloatingSideDock';
 import { ToastContainer } from './components/common/ToastContainer';
 import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 import { StorefrontHome } from './components/storefront/StorefrontHome';
-import { ComparePage } from './components/storefront/ComparePage';
 import { ProductDetailModal } from './components/storefront/ProductDetailModal';
 import { CartDrawer } from './components/storefront/CartDrawer';
-import { POSScreen } from './components/pos/POSScreen';
-import { AdminLayout } from './components/admin/AdminLayout';
 import { MobileBottomNav } from './components/common/MobileBottomNav';
 import { PromoPopupModal } from './components/storefront/PromoPopupModal';
-import { OrderTrackingPage } from './components/storefront/OrderTrackingPage';
-import { CustomerAccountPage } from './components/storefront/CustomerAccountPage';
+
+const ComparePage = lazy(() =>
+  import('./components/storefront/ComparePage').then((m) => ({ default: m.ComparePage }))
+);
+const POSScreen = lazy(() =>
+  import('./components/pos/POSScreen').then((m) => ({ default: m.POSScreen }))
+);
+const AdminLayout = lazy(() =>
+  import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const OrderTrackingPage = lazy(() =>
+  import('./components/storefront/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage }))
+);
+const CustomerAccountPage = lazy(() =>
+  import('./components/storefront/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="flex-1 flex flex-col items-center justify-center py-24 px-6 text-center min-h-[50vh]">
+    <Loader2 className="w-9 h-9 text-pink-500 animate-spin mb-3" />
+    <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">جاري تحميل القسم...</p>
+  </div>
+);
 import { ShieldAlert, LogIn, Copy, Check, RefreshCw, LogOut, Store, Loader2, Lock, Mail, UserPlus, AlertTriangle } from 'lucide-react';
 
 const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -38,6 +56,7 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
     signInWithEmail,
     signUpWithEmail,
     signInWithGoogle,
+    resetPassword,
     signOut,
     refreshProfile,
   } = useAuth();
@@ -185,7 +204,40 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
             </div>
 
             <div>
-              <label className="block text-zinc-500 dark:text-zinc-400 mb-1 font-bold">كلمة المرور:</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-zinc-500 dark:text-zinc-400 font-bold">كلمة المرور:</label>
+                {authMode === 'signin' && (
+                  <button
+                    type="button"
+                    disabled={submitting || !isSupabaseReady}
+                    onClick={async () => {
+                      setLocalMsg(null);
+                      if (!email.trim()) {
+                        setLocalMsg({ type: 'error', text: 'يرجى إدخال البريد الإلكتروني أولاً لاستعادة كلمة المرور.' });
+                        return;
+                      }
+                      try {
+                        setSubmitting(true);
+                        await resetPassword(email.trim());
+                        setLocalMsg({
+                          type: 'success',
+                          text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.',
+                        });
+                      } catch (err) {
+                        setLocalMsg({
+                          type: 'error',
+                          text: err instanceof Error ? err.message : 'تعذر إرسال رابط الاستعادة',
+                        });
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                    className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold disabled:opacity-50"
+                  >
+                    نسيت كلمة المرور؟
+                  </button>
+                )}
+              </div>
               <input
                 type="password"
                 required
@@ -362,21 +414,23 @@ const AppContent: React.FC = () => {
 
       {/* Main View Router */}
       <main className="flex-1 flex flex-col">
-        {mainView === 'storefront' && <StorefrontHome />}
-        {mainView === 'track' && <OrderTrackingPage />}
-        {mainView === 'account' && <CustomerAccountPage initialTab="account" />}
-        {mainView === 'wishlist' && <CustomerAccountPage initialTab="wishlist" />}
-        {mainView === 'compare' && <ComparePage />}
-        {mainView === 'pos' && (
-          <ProtectedRouteGate>
-            <POSScreen />
-          </ProtectedRouteGate>
-        )}
-        {mainView === 'admin' && (
-          <ProtectedRouteGate>
-            <AdminLayout />
-          </ProtectedRouteGate>
-        )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {mainView === 'storefront' && <StorefrontHome />}
+          {mainView === 'track' && <OrderTrackingPage />}
+          {mainView === 'account' && <CustomerAccountPage initialTab="account" />}
+          {mainView === 'wishlist' && <CustomerAccountPage initialTab="wishlist" />}
+          {mainView === 'compare' && <ComparePage />}
+          {mainView === 'pos' && (
+            <ProtectedRouteGate>
+              <POSScreen />
+            </ProtectedRouteGate>
+          )}
+          {mainView === 'admin' && (
+            <ProtectedRouteGate>
+              <AdminLayout />
+            </ProtectedRouteGate>
+          )}
+        </Suspense>
       </main>
 
       {/* Luxury Animated 5-Button Bottom Navigation Bar */}

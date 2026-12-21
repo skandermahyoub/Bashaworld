@@ -1,8 +1,14 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * 
- * ALBASHA WORLD - High-Speed Multi-Store POS & Cashier System
+ *
+ * ALBASHA WORLD - Full-Featured Multi-Store POS & Cashier System
+ * Features:
+ * - Real live camera barcode/QR scanner (html5-qrcode) + USB/Bluetooth scanner listener
+ * - Product variant selection modal + per-item discount + custom invoice % discount
+ * - Complete Cash / Card / Wallet / Split payment accounting linked to shift Z-report
+ * - Real scannable Code128 barcode & QR code on 80mm thermal receipts (dynamic VAT & store info)
+ * - Shift history / Recent invoices reprint + Offline queue + Held carts + Printable Z-Report
  */
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -19,17 +25,9 @@ import {
   Percent,
   Printer,
   X,
-  CheckCircle2,
   Clock,
-  Flame,
-  Zap,
-  Sparkles,
-  Gift,
-  Heart,
-  QrCode,
   DollarSign,
   AlertTriangle,
-  RotateCcw,
   Package,
   Receipt,
   PauseCircle,
@@ -37,12 +35,34 @@ import {
   Wifi,
   WifiOff,
   UploadCloud,
-  Tag,
+  Wallet,
+  History,
+  Layers,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { StorageService, generateUniqueId } from '../../services/storage';
-import { Product, StoreId, Customer, Invoice, InvoiceItem, HeldPOSCart } from '../../types';
+import {
+  Product,
+  ProductVariant,
+  StoreId,
+  Customer,
+  Invoice,
+  InvoiceItem,
+  HeldPOSCart,
+} from '../../types';
+import { CameraBarcodeModal } from './CameraBarcodeModal';
+import { ReceiptBarcodeSvg, ReceiptQrImage } from './ReceiptCodes';
+import { getPaymentMethodLabel } from '../../utils/orderStatus';
+
+interface POSItem {
+  key: string; // productId or productId::variantId
+  product: Product;
+  variant?: ProductVariant;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+}
 
 export const POSScreen: React.FC = () => {
   const {
@@ -51,7 +71,6 @@ export const POSScreen: React.FC = () => {
     activeShift,
     openShift,
     closeShift,
-    refreshActiveShift,
     settings,
     showToast,
     refreshData,
@@ -59,6 +78,20 @@ export const POSScreen: React.FC = () => {
     formatPrice,
   } = useApp();
   const { can, role, isAuthenticated, userProfile } = useAuth();
+
+  const currencyLabel = settings.currency || 'ر.ي';
+  const isYER = currencyLabel === 'ر.ي' || currencyLabel === 'YER';
+  const quickDenominations = useMemo(
+    () => (isYER ? [1000, 2000, 5000, 10000, 20000, 50000] : [50, 100, 200, 500]),
+    [isYER]
+  );
+  const activeWallets = useMemo(
+    () =>
+      (settings.paymentWallets || []).filter(
+        (w) => w.isActive && w.id !== 'cod' && w.id !== 'branch_pickup'
+      ),
+    [settings.paymentWallets]
+  );
 
   // Mobile sub-tab toggle (Products vs Invoice Cart)
   const [mobileTab, setMobileTab] = useState<'products' | 'cart'>('products');
@@ -70,14 +103,11 @@ export const POSScreen: React.FC = () => {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
 
   // Cart / Current Invoice Items
-  interface POSItem {
-    product: Product;
-    quantity: number;
-    unitPrice: number;
-    discount: number;
-  }
   const [posItems, setPosItems] = useState<POSItem[]>([]);
   const [invoiceDiscountPercent, setInvoiceDiscountPercent] = useState<number>(0);
+
+  // Variant Picker Modal
+  const [variantModalProduct, setVariantModalProduct] = useState<Product | null>(null);
 
   // Modals
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
@@ -87,19 +117,30 @@ export const POSScreen: React.FC = () => {
   const [isCloseShiftModalOpen, setIsCloseShiftModalOpen] = useState(false);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isHeldCartsModalOpen, setIsHeldCartsModalOpen] = useState(false);
+  const [isRecentInvoicesOpen, setIsRecentInvoicesOpen] = useState(false);
+
   const [lastInvoice, setLastInvoice] = useState<Invoice | null>(null);
   const [heldCarts, setHeldCarts] = useState<HeldPOSCart[]>(() => StorageService.getHeldCarts());
-  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => StorageService.getOfflinePOSQueue().length);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineQueueCount, setOfflineQueueCount] = useState<number>(
+    () => StorageService.getOfflinePOSQueue().length
+  );
   const [isSubmittingSale, setIsSubmittingSale] = useState<boolean>(false);
 
   // Payment form state
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'split'>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet' | 'split'>('cash');
   const [receivedCash, setReceivedCash] = useState<string>('');
-  const [cardAmount, setCardAmount] = useState<string>('');
+  const [splitCashAmount, setSplitCashAmount] = useState<string>('');
+  const [splitCardAmount, setSplitCardAmount] = useState<string>('');
+  const [selectedPosWalletId, setSelectedPosWalletId] = useState<string>(
+    activeWallets[0]?.id || ''
+  );
+  const [paymentNote, setPaymentNote] = useState<string>('');
 
   // Shift form state
-  const [openingFloat, setOpeningFloat] = useState<number>(500);
+  const [openingFloat, setOpeningFloat] = useState<number>(isYER ? 20000 : 500);
   const [actualCashAtClose, setActualCashAtClose] = useState<string>('');
   const [shiftCloseNotes, setShiftCloseNotes] = useState<string>('');
 
@@ -111,7 +152,14 @@ export const POSScreen: React.FC = () => {
   const barcodeBufferRef = useRef<string>('');
   const lastKeyTimeRef = useRef<number>(0);
 
-  // Fetch store products & customers
+  // Keep default wallet synced
+  useEffect(() => {
+    if (!selectedPosWalletId && activeWallets.length > 0) {
+      setSelectedPosWalletId(activeWallets[0].id);
+    }
+  }, [activeWallets, selectedPosWalletId]);
+
+  // Fetch store products, categories, customers & recent invoices
   const products = useMemo(() => {
     return StorageService.getProducts({
       storeId: selectedPosStore,
@@ -128,14 +176,43 @@ export const POSScreen: React.FC = () => {
     return StorageService.getCustomers();
   }, [refreshCounter]);
 
+  const recentInvoices = useMemo(() => {
+    const all = StorageService.getInvoices();
+    return activeShift ? all.filter((inv) => inv.shiftId === activeShift.id) : all.slice(0, 15);
+  }, [activeShift, refreshCounter]);
+
+  // Financial Calculations
+  const subtotal = posItems.reduce(
+    (sum, item) => sum + Math.max(0, item.unitPrice * item.quantity - item.discount),
+    0
+  );
+  const invoiceDiscount = Math.round((subtotal * Math.max(0, Math.min(100, invoiceDiscountPercent))) / 100);
+  const grandTotal = Math.max(0, subtotal - invoiceDiscount);
+  const tax = settings.enableVat
+    ? Math.round(((grandTotal * (settings.vatRate / 100)) / (1 + settings.vatRate / 100)) * 100) /
+      100
+    : 0;
+
+  // Cash change calculation
+  const numericReceivedCash = parseFloat(receivedCash) || 0;
+  const effectiveCashReceived = receivedCash.trim() === '' ? grandTotal : numericReceivedCash;
+  const cashChange = Math.max(0, effectiveCashReceived - grandTotal);
+
+  // Split payment calculation
+  const numSplitCash = Math.max(0, parseFloat(splitCashAmount) || 0);
+  const numSplitCard = Math.max(0, parseFloat(splitCardAmount) || 0);
+  const splitSum = numSplitCash + numSplitCard;
+  const splitRemaining = Math.max(0, grandTotal - splitSum);
+  const splitChange = Math.max(0, splitSum - grandTotal);
+
   // Hardware barcode scanner listener (rapid keystrokes followed by Enter)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore inputs inside input/textarea elements
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
+        return;
+      }
 
-      // Handle POS keyboard shortcuts (F1 = Pay, F2 = Scanner, Esc = Cancel)
       if (e.key === 'F1') {
         e.preventDefault();
         if (posItems.length > 0 && activeShift) setIsPaymentModalOpen(true);
@@ -150,6 +227,8 @@ export const POSScreen: React.FC = () => {
         setIsCameraScannerOpen(false);
         setIsPaymentModalOpen(false);
         setIsReceiptModalOpen(false);
+        setVariantModalProduct(null);
+        setIsRecentInvoicesOpen(false);
         return;
       }
 
@@ -197,78 +276,137 @@ export const POSScreen: React.FC = () => {
     };
   }, [refreshData, showToast]);
 
-  // Barcode Scanned Handler
-  const handleBarcodeScanned = (code: string) => {
+  // Add Item (with optional Variant) to POS Bill
+  const addItemToPOS = (product: Product, variant?: ProductVariant) => {
+    const availableStock = variant ? variant.stock : product.stock;
+    if (availableStock <= 0 && !product.allowBackorder) {
+      showToast({ type: 'error', title: 'هذا المنتج/الخيار نافد من المخزون تمامًا' });
+      return;
+    }
+
+    const itemKey = variant ? `${product.id}::${variant.id}` : product.id;
+    const unitPrice = variant ? variant.price : product.sellingPrice;
+
+    setPosItems((prev) => {
+      const existingIdx = prev.findIndex((item) => item.key === itemKey);
+      if (existingIdx > -1) {
+        const updated = [...prev];
+        const newQty = updated[existingIdx].quantity + 1;
+        if (!product.allowBackorder && newQty > availableStock) {
+          showToast({ type: 'warning', title: `الكمية بالمخزن (${availableStock}) فقط` });
+          return prev;
+        }
+        updated[existingIdx] = { ...updated[existingIdx], quantity: newQty };
+        return updated;
+      }
+      return [
+        ...prev,
+        {
+          key: itemKey,
+          product,
+          variant,
+          quantity: 1,
+          unitPrice,
+          discount: 0,
+        },
+      ];
+    });
+  };
+
+  const handleProductCardClick = (product: Product) => {
+    if (product.variants && product.variants.length > 0) {
+      setVariantModalProduct(product);
+      return;
+    }
+    addItemToPOS(product);
+  };
+
+  // Barcode Scanned Handler (supports both product and variant barcodes/SKUs)
+  const handleBarcodeScanned = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+
+    const allProducts = StorageService.getProducts();
+    for (const p of allProducts) {
+      if (p.variants && p.variants.length > 0) {
+        const matchedVar = p.variants.find(
+          (v) =>
+            v.barcode?.toLowerCase() === code.toLowerCase() ||
+            v.sku?.toLowerCase() === code.toLowerCase()
+        );
+        if (matchedVar) {
+          addItemToPOS(p, matchedVar);
+          showToast({
+            type: 'success',
+            title: `تم مسح الباركود: ${p.nameAr} (${matchedVar.title})`,
+          });
+          return;
+        }
+      }
+    }
+
     const found = StorageService.getProductByBarcode(code);
     if (found) {
-      addItemToPOS(found);
+      handleProductCardClick(found);
       showToast({ type: 'success', title: `تم مسح الباركود: ${found.nameAr}` });
     } else {
       showToast({ type: 'warning', title: `لم يتم العثور على منتج بالباركود: ${code}` });
     }
   };
 
-  // Add Item to Current POS Bill
-  const addItemToPOS = (product: Product) => {
-    if (product.stock <= 0) {
-      showToast({ type: 'error', title: 'هذا المنتج نافد من المخزون تمامًا' });
-      return;
-    }
-
-    setPosItems((prev) => {
-      const existingIdx = prev.findIndex((item) => item.product.id === product.id);
-      if (existingIdx > -1) {
-        const updated = [...prev];
-        const newQty = updated[existingIdx].quantity + 1;
-        if (newQty > product.stock) {
-          showToast({ type: 'warning', title: `الكمية بالمخزن (${product.stock}) فقط` });
-          return prev;
-        }
-        updated[existingIdx].quantity = newQty;
-        return updated;
-      } else {
-        return [...prev, { product, quantity: 1, unitPrice: product.sellingPrice, discount: 0 }];
-      }
-    });
-  };
-
-  const updatePOSItemQty = (productId: string, delta: number) => {
-    setPosItems((prev) => {
-      return prev
+  const updatePOSItemQty = (itemKey: string, delta: number) => {
+    setPosItems((prev) =>
+      prev
         .map((item) => {
-          if (item.product.id === productId) {
-            const newQty = item.quantity + delta;
-            if (newQty > item.product.stock) {
-              showToast({ type: 'warning', title: `الكمية المتوفرة: ${item.product.stock}` });
-              return item;
-            }
-            return { ...item, quantity: newQty };
+          if (item.key !== itemKey) return item;
+          const maxStock = item.variant ? item.variant.stock : item.product.stock;
+          const newQty = item.quantity + delta;
+          if (!item.product.allowBackorder && newQty > maxStock) {
+            showToast({ type: 'warning', title: `الكمية المتوفرة: ${maxStock}` });
+            return item;
           }
-          return item;
+          return { ...item, quantity: newQty };
         })
-        .filter((item) => item.quantity > 0);
-    });
+        .filter((item) => item.quantity > 0)
+    );
   };
 
-  const removePOSItem = (productId: string) => {
-    setPosItems((prev) => prev.filter((i) => i.product.id !== productId));
+  const updatePOSItemDiscount = (itemKey: string, discountValue: number) => {
+    setPosItems((prev) =>
+      prev.map((item) => {
+        if (item.key !== itemKey) return item;
+        const maxAllowed = item.unitPrice * item.quantity;
+        const clamped = Math.max(0, Math.min(maxAllowed, Number(discountValue) || 0));
+        return { ...item, discount: clamped };
+      })
+    );
+  };
+
+  const removePOSItem = (itemKey: string) => {
+    setPosItems((prev) => prev.filter((i) => i.key !== itemKey));
   };
 
   const clearPOS = () => {
     setPosItems([]);
     setInvoiceDiscountPercent(0);
     setSelectedCustomer(null);
+    setReceivedCash('');
+    setSplitCashAmount('');
+    setSplitCardAmount('');
+    setPaymentNote('');
   };
 
-  // Calculations
-  const subtotal = posItems.reduce((sum, item) => sum + (item.unitPrice * item.quantity - item.discount), 0);
-  const invoiceDiscount = Math.round((subtotal * invoiceDiscountPercent) / 100);
-  const tax = settings.enableVat ? Math.round(((subtotal - invoiceDiscount) * (settings.vatRate / 100)) * 100) / 100 : 0;
-  const grandTotal = Math.max(0, subtotal - invoiceDiscount);
-
-  // Cash change calculation
-  const numericReceivedCash = parseFloat(receivedCash) || 0;
-  const cashChange = Math.max(0, numericReceivedCash - grandTotal);
+  const openPaymentModal = () => {
+    if (posItems.length === 0) return;
+    if (!activeShift) {
+      setIsOpenShiftModalOpen(true);
+      return;
+    }
+    setReceivedCash('');
+    setSplitCashAmount(String(Math.round(grandTotal / 2)));
+    setSplitCardAmount(String(grandTotal - Math.round(grandTotal / 2)));
+    setIsPaymentModalOpen(true);
+  };
 
   const handleHoldCart = () => {
     if (posItems.length === 0) return;
@@ -281,7 +419,7 @@ export const POSScreen: React.FC = () => {
       discountPercent: invoiceDiscountPercent,
       items: posItems.map((i) => ({
         productId: i.product.id,
-        nameAr: i.product.nameAr,
+        nameAr: i.variant ? `${i.product.nameAr} (${i.variant.title})` : i.product.nameAr,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
         discount: i.discount,
@@ -298,10 +436,11 @@ export const POSScreen: React.FC = () => {
     const restored: POSItem[] = [];
     for (const hi of held.items) {
       const prod = allProds.find((p) => p.id === hi.productId);
-      if (prod && prod.stock > 0) {
+      if (prod && (prod.stock > 0 || prod.allowBackorder)) {
         restored.push({
+          key: prod.id,
           product: prod,
-          quantity: Math.min(hi.quantity, prod.stock),
+          quantity: prod.allowBackorder ? hi.quantity : Math.min(hi.quantity, prod.stock),
           unitPrice: hi.unitPrice,
           discount: hi.discount,
         });
@@ -330,7 +469,7 @@ export const POSScreen: React.FC = () => {
     }
   };
 
-  // Complete Invoice and print (with offline fallback queue)
+  // Complete Invoice and print (with exact split/wallet accounting & offline fallback queue)
   const handleCompleteSale = async () => {
     if (isSubmittingSale) return;
     if (!can('orders.create')) {
@@ -341,24 +480,72 @@ export const POSScreen: React.FC = () => {
       showToast({ type: 'error', title: 'يجب فتح وردية كاشير أولاً لإتمام البيع' });
       return;
     }
-
     if (posItems.length === 0) {
       showToast({ type: 'warning', title: 'سلة البيع فارغة' });
       return;
     }
 
+    if (paymentMethod === 'cash' && receivedCash.trim() !== '' && numericReceivedCash < grandTotal) {
+      showToast({
+        type: 'warning',
+        title: 'المبلغ المستلم أقل من المطلوب',
+        message: `المتبقي المطلوب: ${grandTotal - numericReceivedCash} ${currencyLabel}`,
+      });
+      return;
+    }
+
+    if (paymentMethod === 'split' && splitSum < grandTotal) {
+      showToast({
+        type: 'warning',
+        title: 'توزيع الدفع المقسم غير مكتمل',
+        message: `لا يزال هناك مبلغ متبقٍ قدره ${splitRemaining} ${currencyLabel}`,
+      });
+      return;
+    }
+
     const invoiceItems: InvoiceItem[] = posItems.map((item) => ({
       productId: item.product.id,
-      nameAr: item.product.nameAr,
+      variantId: item.variant?.id,
+      nameAr: item.variant ? `${item.product.nameAr} (${item.variant.title})` : item.product.nameAr,
       storeId: item.product.storeId,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       discount: item.discount,
-      totalPrice: item.unitPrice * item.quantity - item.discount,
+      totalPrice: Math.max(0, item.unitPrice * item.quantity - item.discount),
     }));
 
-    const paidAmount = paymentMethod === 'cash' ? numericReceivedCash || grandTotal : grandTotal;
-    const payload: Omit<Invoice, 'id' | 'invoiceNumber' | 'qrData' | 'barcode' | 'date' | 'time' | 'createdAt'> = {
+    const selectedWallet = activeWallets.find((w) => w.id === selectedPosWalletId);
+    const cashAmount =
+      paymentMethod === 'cash'
+        ? grandTotal
+        : paymentMethod === 'split'
+        ? Math.min(numSplitCash, grandTotal)
+        : 0;
+    const cardAmount =
+      paymentMethod === 'card'
+        ? grandTotal
+        : paymentMethod === 'split'
+        ? Math.max(0, grandTotal - cashAmount)
+        : 0;
+    const walletAmount = paymentMethod === 'wallet' ? grandTotal : 0;
+
+    const paidAmount =
+      paymentMethod === 'cash'
+        ? effectiveCashReceived
+        : paymentMethod === 'split'
+        ? splitSum
+        : grandTotal;
+    const changeAmount =
+      paymentMethod === 'cash'
+        ? cashChange
+        : paymentMethod === 'split'
+        ? splitChange
+        : 0;
+
+    const payload: Omit<
+      Invoice,
+      'id' | 'invoiceNumber' | 'qrData' | 'barcode' | 'date' | 'time' | 'createdAt'
+    > = {
       storeId: selectedPosStore,
       shiftId: activeShift.id,
       cashierName: userProfile?.displayName || currentUser.name,
@@ -370,9 +557,14 @@ export const POSScreen: React.FC = () => {
       discount: invoiceDiscount,
       tax,
       total: grandTotal,
-      paymentMethod: paymentMethod === 'split' ? 'split' : paymentMethod,
+      paymentMethod,
+      cashAmount,
+      cardAmount,
+      walletAmount,
+      walletName: paymentMethod === 'wallet' ? selectedWallet?.name : undefined,
       paidAmount,
-      changeAmount: paymentMethod === 'cash' ? cashChange : 0,
+      changeAmount,
+      notes: paymentNote.trim() || undefined,
       status: 'completed',
     };
 
@@ -460,18 +652,23 @@ export const POSScreen: React.FC = () => {
     );
   }
 
+  const countedCashNum =
+    actualCashAtClose.trim() === ''
+      ? activeShift?.expectedCash || 0
+      : parseFloat(actualCashAtClose) || 0;
+  const shiftVariance = activeShift ? countedCashNum - activeShift.expectedCash : 0;
+
   return (
     <div className="h-[calc(100vh-8.5rem)] md:h-[calc(100vh-4rem)] bg-zinc-950 text-zinc-100 flex flex-col overflow-hidden text-right">
       {/* Shift Banner & Controls */}
       <div className="bg-zinc-900 border-b border-zinc-800 px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4 shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-          {/* Active Shift Indicator */}
           {activeShift ? (
             <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] sm:text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="truncate max-w-[120px] sm:max-w-none">{activeShift.cashierName}</span>
               <span className="text-zinc-400 font-mono hidden sm:inline">
-                ({activeShift.totalSales} {settings.currency || 'ر.ي'})
+                ({activeShift.totalSales.toLocaleString()} {currencyLabel})
               </span>
             </div>
           ) : (
@@ -499,9 +696,8 @@ export const POSScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Shift, Hold & Offline Action Buttons */}
+        {/* Action Buttons */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-          {/* Online / Offline Indicator */}
           <span
             className={`px-2 py-1 rounded-xl text-[10px] font-bold border flex items-center gap-1 ${
               isOnline
@@ -517,12 +713,20 @@ export const POSScreen: React.FC = () => {
             <button
               onClick={handleSyncOfflineQueue}
               className="px-2.5 py-1 rounded-xl bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[11px] font-bold flex items-center gap-1"
-              title="مزامنة الفواتير المسجلة بدون إنترنت"
             >
               <UploadCloud className="w-3.5 h-3.5" />
               <span>مزامنة ({offlineQueueCount})</span>
             </button>
           )}
+
+          <button
+            onClick={() => setIsRecentInvoicesOpen(true)}
+            className="px-2.5 py-1 sm:py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] sm:text-xs font-bold flex items-center gap-1"
+            title="فواتير الوردية وإعادة الطباعة"
+          >
+            <History className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden sm:inline">الفواتير</span>
+          </button>
 
           <button
             onClick={() => setIsHeldCartsModalOpen(true)}
@@ -533,23 +737,27 @@ export const POSScreen: React.FC = () => {
             <span>المعلقة ({heldCarts.length})</span>
           </button>
 
-          {can('pos.shift_manage') && (activeShift ? (
-            <button
-              onClick={() => setIsCloseShiftModalOpen(true)}
-              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] sm:text-xs font-bold transition whitespace-nowrap"
-            >
-              إغلاق الوردية
-            </button>
-          ) : (
-            <button
-              onClick={() => setIsOpenShiftModalOpen(true)}
-              className="px-3 py-1 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] sm:text-xs font-black shadow transition whitespace-nowrap"
-            >
-              فتح وردية
-            </button>
-          ))}
+          {can('pos.shift_manage') &&
+            (activeShift ? (
+              <button
+                onClick={() => {
+                  setActualCashAtClose('');
+                  setShiftCloseNotes('');
+                  setIsCloseShiftModalOpen(true);
+                }}
+                className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] sm:text-xs font-bold transition whitespace-nowrap"
+              >
+                إغلاق الوردية
+              </button>
+            ) : (
+              <button
+                onClick={() => setIsOpenShiftModalOpen(true)}
+                className="px-3 py-1 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] sm:text-xs font-black shadow transition whitespace-nowrap"
+              >
+                فتح وردية
+              </button>
+            ))}
 
-          {/* Camera Scanner Trigger */}
           <button
             onClick={() => setIsCameraScannerOpen(true)}
             className="flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-pink-400 border border-zinc-700 text-xs font-bold transition"
@@ -561,7 +769,7 @@ export const POSScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Sub-Tab Switcher (Products vs Invoice) */}
+      {/* Mobile Sub-Tab Switcher */}
       <div className="lg:hidden flex items-center p-1.5 bg-zinc-900 border-b border-zinc-800 gap-1.5 shrink-0">
         <button
           onClick={() => setMobileTab('products')}
@@ -586,19 +794,20 @@ export const POSScreen: React.FC = () => {
           <span>الفاتورة ({posItems.length})</span>
           {posItems.length > 0 && (
             <span className="px-1.5 py-0.2 rounded-full bg-black/40 text-pink-300 text-[10px] font-mono">
-              {grandTotal.toFixed(0)} {settings.currency || 'ر.ي'}
+              {grandTotal.toLocaleString()} {currencyLabel}
             </span>
           )}
         </button>
       </div>
 
-      {/* Main POS Interface (Split 2 Columns or Tabbed on Mobile) */}
+      {/* Main POS Grid */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-        {/* Left Column: Product Touch Grid & Search (7 Cols) */}
-        <div className={`lg:col-span-7 border-l border-zinc-800 bg-zinc-950 overflow-hidden ${
-          mobileTab === 'products' ? 'flex flex-col flex-1' : 'hidden lg:flex lg:flex-col'
-        }`}>
-          {/* Search & Categories */}
+        {/* Products Grid Column */}
+        <div
+          className={`lg:col-span-7 border-l border-zinc-800 bg-zinc-950 overflow-hidden ${
+            mobileTab === 'products' ? 'flex flex-col flex-1' : 'hidden lg:flex lg:flex-col'
+          }`}
+        >
           <div className="p-3 border-b border-zinc-800 bg-zinc-900/60 space-y-2">
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
@@ -611,7 +820,6 @@ export const POSScreen: React.FC = () => {
               />
             </div>
 
-            {/* Category Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
               <button
                 onClick={() => setSelectedCategory('all')}
@@ -639,15 +847,18 @@ export const POSScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Products Grid */}
           <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
             {products.map((p) => {
-              const inStock = p.stock > 0;
+              const hasVariants = Boolean(p.variants && p.variants.length > 0);
+              const totalStock = hasVariants
+                ? p.variants!.reduce((s, v) => s + v.stock, 0)
+                : p.stock;
+              const inStock = totalStock > 0 || Boolean(p.allowBackorder);
 
               return (
                 <div
                   key={p.id}
-                  onClick={() => inStock && addItemToPOS(p)}
+                  onClick={() => inStock && handleProductCardClick(p)}
                   className={`p-2.5 rounded-xl border flex flex-col justify-between cursor-pointer transition select-none ${
                     inStock
                       ? 'bg-zinc-900 border-zinc-800 hover:border-pink-500/60 active:scale-95'
@@ -660,8 +871,14 @@ export const POSScreen: React.FC = () => {
                       alt={p.nameAr}
                       className="w-full h-full object-cover"
                     />
+                    {hasVariants && (
+                      <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-pink-600/90 text-white text-[9px] font-bold flex items-center gap-0.5">
+                        <Layers className="w-2.5 h-2.5" />
+                        {p.variants!.length}
+                      </span>
+                    )}
                     <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[9px] text-zinc-300">
-                      {p.stock} {p.unit}
+                      {totalStock} {p.unit}
                     </span>
                   </div>
 
@@ -674,9 +891,10 @@ export const POSScreen: React.FC = () => {
 
                   <div className="flex items-center justify-between mt-2 pt-1 border-t border-zinc-800">
                     <span className="text-xs font-black text-pink-400 tabular-nums">
-                      {p.sellingPrice} {settings.currency || 'ر.ي'}
+                      {p.sellingPrice.toLocaleString()} {currencyLabel}
                     </span>
                     <button
+                      type="button"
                       className="p-1 rounded-md bg-pink-500/10 text-pink-400 hover:bg-pink-600 hover:text-white transition"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -687,12 +905,15 @@ export const POSScreen: React.FC = () => {
             })}
           </div>
 
-          {/* Sticky Mobile Quick Checkout Bar (shown in products tab if cart has items) */}
           {posItems.length > 0 && (
             <div className="lg:hidden p-2.5 bg-zinc-900 border-t border-zinc-800 flex items-center justify-between gap-3 shadow-2xl shrink-0">
               <div>
-                <div className="text-[11px] text-zinc-400">الإجمالي ({posItems.reduce((s, i) => s + i.quantity, 0)} قطعة):</div>
-                <div className="text-sm font-black text-pink-400 font-mono">{grandTotal.toFixed(2)} {settings.currency || 'ر.ي'}</div>
+                <div className="text-[11px] text-zinc-400">
+                  الإجمالي ({posItems.reduce((s, i) => s + i.quantity, 0)} قطعة):
+                </div>
+                <div className="text-sm font-black text-pink-400 font-mono">
+                  {grandTotal.toLocaleString()} {currencyLabel}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -702,13 +923,7 @@ export const POSScreen: React.FC = () => {
                   عرض الفاتورة
                 </button>
                 <button
-                  onClick={() => {
-                    if (!activeShift) {
-                      setIsOpenShiftModalOpen(true);
-                      return;
-                    }
-                    setIsPaymentModalOpen(true);
-                  }}
+                  onClick={openPaymentModal}
                   className="px-4 py-1.5 rounded-xl bg-pink-600 text-white font-extrabold text-xs shadow-lg shadow-pink-500/20"
                 >
                   دفع وطباعة
@@ -718,11 +933,13 @@ export const POSScreen: React.FC = () => {
           )}
         </div>
 
-        {/* Right Column: Invoice Tape / POS Bill (5 Cols) */}
-        <div className={`lg:col-span-5 bg-zinc-900 overflow-hidden ${
-          mobileTab === 'cart' ? 'flex flex-col flex-1' : 'hidden lg:flex lg:flex-col'
-        }`}>
-          {/* Customer Selection Bar */}
+        {/* Invoice Tape Column */}
+        <div
+          className={`lg:col-span-5 bg-zinc-900 overflow-hidden ${
+            mobileTab === 'cart' ? 'flex flex-col flex-1' : 'hidden lg:flex lg:flex-col'
+          }`}
+        >
+          {/* Customer Selection */}
           <div className="p-3 border-b border-zinc-800 bg-zinc-900/90 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <User className="w-4 h-4 text-pink-400 shrink-0" />
@@ -753,7 +970,7 @@ export const POSScreen: React.FC = () => {
                   setSelectedCustomer(c || null);
                 }}
                 value={selectedCustomer?.id || ''}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-200 focus:outline-none"
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-200 focus:outline-none max-w-[155px]"
               >
                 <option value="">اختيار عميل مسجل...</option>
                 {customers.map((c) => (
@@ -774,7 +991,7 @@ export const POSScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Cart Items List */}
+          {/* Cart Items */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {posItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center text-zinc-500 space-y-2">
@@ -785,65 +1002,97 @@ export const POSScreen: React.FC = () => {
                 </p>
               </div>
             ) : (
-              posItems.map((item) => (
-                <div
-                  key={item.product.id}
-                  className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex-1 min-w-0">
-                    <h5 className="font-bold text-white truncate">{item.product.nameAr}</h5>
-                    <div className="flex items-center gap-2 text-zinc-400 text-[11px] mt-0.5">
-                      <span className="font-mono">{item.unitPrice} {settings.currency || 'ر.ي'}</span>
-                      <span>×</span>
-                      <span className="font-bold text-pink-400">{item.quantity}</span>
-                      <span>=</span>
-                      <span className="font-black text-white">
-                        {item.unitPrice * item.quantity} {settings.currency || 'ر.ي'}
-                      </span>
+              posItems.map((item) => {
+                const lineTotal = Math.max(0, item.unitPrice * item.quantity - item.discount);
+                return (
+                  <div
+                    key={item.key}
+                    className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <h5 className="font-bold text-white truncate">
+                          {item.product.nameAr}
+                          {item.variant && (
+                            <span className="text-pink-400 mr-1 font-semibold">
+                              ({item.variant.title})
+                            </span>
+                          )}
+                        </h5>
+                        <div className="flex items-center gap-1.5 text-zinc-400 text-[11px] mt-0.5 font-mono">
+                          <span>
+                            {item.unitPrice.toLocaleString()} × {item.quantity}
+                          </span>
+                          {item.discount > 0 && (
+                            <span className="text-emerald-400">
+                              -{item.discount.toLocaleString()}
+                            </span>
+                          )}
+                          <span>=</span>
+                          <span className="font-black text-white">
+                            {lineTotal.toLocaleString()} {currencyLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center rounded-lg bg-zinc-800 border border-zinc-700 overflow-hidden">
+                          <button
+                            onClick={() => updatePOSItemQty(item.key, -1)}
+                            className="px-2 py-1 text-zinc-400 hover:text-white"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-2 font-bold text-white tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            onClick={() => updatePOSItemQty(item.key, 1)}
+                            className="px-2 py-1 text-zinc-400 hover:text-white"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <button
+                          onClick={() => removePOSItem(item.key)}
+                          className="p-1.5 text-zinc-500 hover:text-rose-400 rounded-lg transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Per-item discount input */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/60 text-[10px] text-zinc-500">
+                      <span>خصم الصنف ({currencyLabel}):</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={item.unitPrice * item.quantity}
+                        value={item.discount === 0 ? '' : item.discount}
+                        onChange={(e) =>
+                          updatePOSItemDiscount(item.key, parseFloat(e.target.value) || 0)
+                        }
+                        placeholder="0"
+                        className="w-24 bg-zinc-900 border border-zinc-700 rounded-md px-2 py-0.5 text-emerald-400 font-mono text-left focus:outline-none focus:border-pink-500"
+                      />
                     </div>
                   </div>
-
-                  {/* Quantity Stepper & Remove */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="flex items-center rounded-lg bg-zinc-800 border border-zinc-700 overflow-hidden">
-                      <button
-                        onClick={() => updatePOSItemQty(item.product.id, -1)}
-                        className="px-2 py-1 text-zinc-400 hover:text-white"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="px-2 font-bold text-white tabular-nums">
-                        {item.quantity}
-                      </span>
-                      <button
-                        onClick={() => updatePOSItemQty(item.product.id, 1)}
-                        className="px-2 py-1 text-zinc-400 hover:text-white"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    <button
-                      onClick={() => removePOSItem(item.product.id)}
-                      className="p-1.5 text-zinc-500 hover:text-rose-400 rounded-lg transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
           {/* Bill Footer & Totals */}
           <div className="p-3.5 border-t border-zinc-800 bg-zinc-950/90 space-y-3">
-            {/* Discount selector */}
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span className="flex items-center gap-1">
+            {/* Discount selector + custom input */}
+            <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+              <span className="flex items-center gap-1 shrink-0">
                 <Percent className="w-3.5 h-3.5 text-pink-400" />
                 <span>خصم الفاتورة:</span>
               </span>
-              <div className="flex gap-1">
+              <div className="flex items-center gap-1">
                 {[0, 5, 10, 15].map((d) => (
                   <button
                     key={d}
@@ -857,36 +1106,53 @@ export const POSScreen: React.FC = () => {
                     {d === 0 ? 'بدون' : `${d}%`}
                   </button>
                 ))}
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={invoiceDiscountPercent || ''}
+                  onChange={(e) =>
+                    setInvoiceDiscountPercent(
+                      Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
+                    )
+                  }
+                  placeholder="%"
+                  className="w-11 bg-zinc-900 border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] text-white font-mono text-center focus:outline-none focus:border-pink-500"
+                />
               </div>
             </div>
 
-            {/* Financial calculations */}
             <div className="space-y-1 text-xs text-zinc-400">
               <div className="flex justify-between">
                 <span>المجموع الفرعي:</span>
-                <span className="font-mono text-white">{subtotal} {settings.currency || 'ر.ي'}</span>
+                <span className="font-mono text-white">
+                  {subtotal.toLocaleString()} {currencyLabel}
+                </span>
               </div>
               {invoiceDiscount > 0 && (
                 <div className="flex justify-between text-emerald-400">
                   <span>الخصم ({invoiceDiscountPercent}%):</span>
-                  <span className="font-mono">-{invoiceDiscount} {settings.currency || 'ر.ي'}</span>
+                  <span className="font-mono">
+                    -{invoiceDiscount.toLocaleString()} {currencyLabel}
+                  </span>
                 </div>
               )}
               {settings.enableVat && (
                 <div className="flex justify-between text-zinc-400">
                   <span>ضريبة القيمة المضافة ({settings.vatRate}% مشمولة):</span>
-                  <span className="font-mono">{tax} {settings.currency || 'ر.ي'}</span>
+                  <span className="font-mono">
+                    {tax.toLocaleString()} {currencyLabel}
+                  </span>
                 </div>
               )}
               <div className="flex justify-between text-base font-black text-white pt-2 border-t border-zinc-800">
                 <span>المبلغ المطلوب:</span>
                 <span className="text-xl font-black text-pink-400 tabular-nums">
-                  {grandTotal} {settings.currency || 'ر.ي'}
+                  {grandTotal.toLocaleString()} {currencyLabel}
                 </span>
               </div>
             </div>
 
-            {/* Payment, Hold & Cancel Buttons */}
             <div className="grid grid-cols-5 gap-2 pt-1">
               <button
                 onClick={clearPOS}
@@ -905,7 +1171,7 @@ export const POSScreen: React.FC = () => {
                 <span>تعليق</span>
               </button>
               <button
-                onClick={() => setIsPaymentModalOpen(true)}
+                onClick={openPaymentModal}
                 disabled={posItems.length === 0 || !activeShift}
                 className="col-span-3 py-3 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-sm shadow-lg shadow-pink-500/20 transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
@@ -917,59 +1183,66 @@ export const POSScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Camera Barcode Scanner Modal */}
-      {isCameraScannerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-3xl p-6 shadow-2xl text-center space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Camera className="w-5 h-5 text-pink-400" />
-                <span>قارئ الباركود عبر الكاميرا</span>
-              </h3>
+      {/* Product Variant Quick Picker Modal */}
+      {variantModalProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-zinc-900 border border-zinc-700 rounded-3xl p-5 shadow-2xl text-right space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-white">{variantModalProduct.nameAr}</h3>
+                <p className="text-[11px] text-zinc-400">اختر الخيار / اللون / الحجم المطلوب:</p>
+              </div>
               <button
-                onClick={() => setIsCameraScannerOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                onClick={() => setVariantModalProduct(null)}
+                className="p-1 text-zinc-400 hover:text-white"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Simulated Live Camera Stream Box with Laser Sweep */}
-            <div className="relative aspect-video rounded-2xl bg-black border-2 border-dashed border-pink-500/50 overflow-hidden flex items-center justify-center">
-              <div className="absolute inset-x-0 h-0.5 bg-rose-500 shadow-[0_0_15px_rgba(244,63,94,1)] animate-laser" />
-              <div className="text-zinc-500 text-xs space-y-1">
-                <Barcode className="w-12 h-12 mx-auto text-pink-500/40" />
-                <p>وجّه باركود المنتج داخل الإطار</p>
-                <p className="text-[10px] text-zinc-600">التعرف التلقائي مفعل</p>
-              </div>
-            </div>
-
-            {/* Quick barcode simulation buttons for testing */}
-            <div className="text-right space-y-1.5 pt-2">
-              <p className="text-xs font-bold text-zinc-400">محاكاة مسح باركود منتج:</p>
-              <div className="flex flex-wrap gap-1.5">
-                {products.slice(0, 4).map((p) => (
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {(variantModalProduct.variants || []).map((v) => {
+                const disabled = v.stock <= 0 && !variantModalProduct.allowBackorder;
+                return (
                   <button
-                    key={p.id}
+                    key={v.id}
+                    type="button"
+                    disabled={disabled}
                     onClick={() => {
-                      handleBarcodeScanned(p.barcode);
-                      setIsCameraScannerOpen(false);
+                      addItemToPOS(variantModalProduct, v);
+                      setVariantModalProduct(null);
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-mono text-pink-400"
+                    className="w-full p-3 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 hover:border-pink-500/50 flex items-center justify-between text-xs transition disabled:opacity-40"
                   >
-                    {p.nameAr.slice(0, 14)}...
+                    <div className="text-right">
+                      <span className="font-bold text-white block">{v.title}</span>
+                      <span className="text-[10px] text-zinc-500 font-mono">
+                        المخزون: {v.stock} · {v.sku}
+                      </span>
+                    </div>
+                    <span className="font-black text-pink-400 font-mono">
+                      {v.price.toLocaleString()} {currencyLabel}
+                    </span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
 
-      {/* Payment Modal */}
+      {/* Real Camera Barcode Scanner Modal */}
+      <CameraBarcodeModal
+        open={isCameraScannerOpen}
+        products={products}
+        onClose={() => setIsCameraScannerOpen(false)}
+        onDetected={handleBarcodeScanned}
+      />
+
+      {/* Payment Modal (Cash / Card / Wallet / Split) */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-zinc-900 border border-zinc-700 rounded-3xl p-6 shadow-2xl text-right space-y-5 text-zinc-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg bg-zinc-900 border border-zinc-700 rounded-3xl p-5 sm:p-6 shadow-2xl text-right space-y-4 text-zinc-100 my-auto">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-pink-400" />
@@ -983,62 +1256,51 @@ export const POSScreen: React.FC = () => {
               </button>
             </div>
 
-            {/* Amount Due Big Banner */}
             <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
               <div>
                 <span className="text-xs text-zinc-400">المبلغ الإجمالي المستحق:</span>
-                <h4 className="text-2xl font-black text-pink-400 tabular-nums">{grandTotal} {settings.currency || 'ر.ي'}</h4>
+                <h4 className="text-2xl font-black text-pink-400 tabular-nums">
+                  {grandTotal.toLocaleString()} {currencyLabel}
+                </h4>
               </div>
-              <span className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300">
+              <span className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 font-bold">
                 {posItems.length} أصناف
               </span>
             </div>
 
-            {/* Payment Method Tabs */}
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('cash')}
-                className={`py-3 rounded-xl border flex flex-col items-center gap-1 font-bold text-xs transition ${
-                  paymentMethod === 'cash'
-                    ? 'bg-pink-500/15 text-pink-400 border-pink-500'
-                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                }`}
-              >
-                <Banknote className="w-5 h-5" />
-                <span>نقدًا (كاش)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`py-3 rounded-xl border flex flex-col items-center gap-1 font-bold text-xs transition ${
-                  paymentMethod === 'card'
-                    ? 'bg-pink-500/15 text-pink-400 border-pink-500'
-                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                }`}
-              >
-                <CreditCard className="w-5 h-5" />
-                <span>شبكة / مدى</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('split')}
-                className={`py-3 rounded-xl border flex flex-col items-center gap-1 font-bold text-xs transition ${
-                  paymentMethod === 'split'
-                    ? 'bg-pink-500/15 text-pink-400 border-pink-500'
-                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                }`}
-              >
-                <DollarSign className="w-5 h-5" />
-                <span>دفع مقسم</span>
-              </button>
+            {/* 4 Payment Method Tabs */}
+            <div className="grid grid-cols-4 gap-2">
+              {(
+                [
+                  { id: 'cash', label: 'كاش', icon: Banknote },
+                  { id: 'card', label: 'شبكة', icon: CreditCard },
+                  { id: 'wallet', label: 'محفظة', icon: Wallet },
+                  { id: 'split', label: 'مقسم', icon: DollarSign },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPaymentMethod(id)}
+                  className={`py-2.5 rounded-xl border flex flex-col items-center gap-1 font-bold text-xs transition ${
+                    paymentMethod === id
+                      ? 'bg-pink-500/15 text-pink-400 border-pink-500'
+                      : 'bg-zinc-800 text-zinc-400 border-zinc-700 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
 
-            {/* Cash Input & Fast Denominations */}
+            {/* Cash UI */}
             {paymentMethod === 'cash' && (
               <div className="space-y-3 bg-zinc-950 p-4 rounded-2xl border border-zinc-800">
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1">المبلغ المستلم من العميل:</label>
+                  <label className="block text-xs text-zinc-400 mb-1">
+                    المبلغ المستلم من العميل ({currencyLabel}):
+                  </label>
                   <input
                     type="number"
                     value={receivedCash}
@@ -1048,60 +1310,157 @@ export const POSScreen: React.FC = () => {
                   />
                 </div>
 
-                {/* Quick denomination pills */}
-                <div className="flex gap-2">
-                  {[50, 100, 200, 500].map((amount) => (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setReceivedCash(grandTotal.toString())}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-bold text-emerald-300"
+                  >
+                    المبلغ بالضبط
+                  </button>
+                  {quickDenominations.map((amount) => (
                     <button
                       key={amount}
                       type="button"
                       onClick={() => setReceivedCash(amount.toString())}
-                      className="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-mono font-bold text-zinc-200"
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-mono font-bold text-zinc-200"
                     >
-                      {amount} {settings.currency || 'ر.ي'}
+                      {amount.toLocaleString()}
                     </button>
                   ))}
                 </div>
 
-                {/* Calculated Change */}
                 <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-xs">
                   <span className="text-zinc-400">المتبقي للعميل (الفكة):</span>
                   <span className="text-base font-black text-emerald-400 tabular-nums">
-                    {cashChange} {settings.currency || 'ر.ي'}
+                    {cashChange.toLocaleString()} {currencyLabel}
                   </span>
                 </div>
               </div>
             )}
 
-            {/* Submit Button */}
+            {/* Wallet UI */}
+            {paymentMethod === 'wallet' && (
+              <div className="space-y-3 bg-zinc-950 p-4 rounded-2xl border border-zinc-800 text-xs">
+                <div>
+                  <label className="block text-zinc-400 mb-1">اختر المحفظة / الحساب البنكي:</label>
+                  <select
+                    value={selectedPosWalletId}
+                    onChange={(e) => setSelectedPosWalletId(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-bold focus:outline-none focus:border-pink-500"
+                  >
+                    {activeWallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.accountNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">رقم الحوالة / المرجع (اختياري):</label>
+                  <input
+                    type="text"
+                    value={paymentNote}
+                    onChange={(e) => setPaymentNote(e.target.value)}
+                    placeholder="مثال: REF-99482"
+                    dir="ltr"
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-left focus:outline-none focus:border-pink-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Split Payment UI */}
+            {paymentMethod === 'split' && (
+              <div className="space-y-3 bg-zinc-950 p-4 rounded-2xl border border-zinc-800 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-zinc-400 mb-1">الجزء النقدي (كاش):</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={splitCashAmount}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSplitCashAmount(val);
+                        const num = Math.max(0, parseFloat(val) || 0);
+                        setSplitCardAmount(String(Math.max(0, grandTotal - num)));
+                      }}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-emerald-400 font-mono text-base focus:outline-none focus:border-pink-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-400 mb-1">الجزء الإلكتروني (شبكة):</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={splitCardAmount}
+                      onChange={(e) => setSplitCardAmount(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-cyan-400 font-mono text-base focus:outline-none focus:border-pink-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                  <span className="text-zinc-400">
+                    {splitRemaining > 0 ? 'متبقي غير مغطى:' : 'الزيادة للعميل:'}
+                  </span>
+                  <span
+                    className={`font-black font-mono text-sm ${
+                      splitRemaining > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {(splitRemaining > 0 ? splitRemaining : splitChange).toLocaleString()}{' '}
+                    {currencyLabel}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <button
               onClick={handleCompleteSale}
               disabled={isSubmittingSale}
               className="w-full py-3.5 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-sm shadow-xl shadow-pink-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Printer className="w-4 h-4" />
-              <span>{isSubmittingSale ? 'جارٍ إصدار الفاتورة...' : 'إصدار وطباعة الفاتورة'}</span>
+              <span>
+                {isSubmittingSale ? 'جارٍ إصدار الفاتورة...' : 'إصدار وطباعة الفاتورة'}
+              </span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Printable Thermal Receipt (80mm) Modal */}
+      {/* Printable Thermal Receipt (80mm) Modal with REAL Barcode & QR */}
       {isReceiptModalOpen && lastInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm overflow-y-auto">
           <div className="w-full max-w-sm bg-white text-black p-6 rounded-2xl shadow-2xl space-y-4 my-auto">
             <div id="printable-receipt" className="text-center font-sans space-y-3">
-              {/* Receipt Header */}
               <div className="border-b border-dashed border-gray-400 pb-3 space-y-1">
-                <h2 className="text-base font-black tracking-wide">عالم الباشا</h2>
-                <p className="text-[10px] font-bold text-gray-700">ALBASHA WORLD - {lastInvoice.storeId.toUpperCase()}</p>
-                <p className="text-[10px] text-gray-600">الرقم الضريبي: 310009988770003</p>
-                <p className="text-[10px] text-gray-600 font-mono">فاتورة: {lastInvoice.invoiceNumber}</p>
-                <p className="text-[10px] text-gray-600 font-mono">{lastInvoice.date} {lastInvoice.time}</p>
+                <h2 className="text-base font-black tracking-wide">
+                  {settings.storeNameAr || 'عالم الباشا'}
+                </h2>
+                <p className="text-[10px] font-bold text-gray-700">
+                  {settings.storeNameEn || 'ALBASHA WORLD'} -{' '}
+                  {stores.find((s) => s.id === lastInvoice.storeId)?.nameAr ||
+                    lastInvoice.storeId}
+                </p>
+                {settings.phone && (
+                  <p className="text-[10px] text-gray-600 font-mono">{settings.phone}</p>
+                )}
+                {settings.address && (
+                  <p className="text-[9px] text-gray-500">{settings.address}</p>
+                )}
+                <p className="text-[10px] text-gray-700 font-mono pt-1">
+                  فاتورة: {lastInvoice.invoiceNumber}
+                </p>
+                <p className="text-[10px] text-gray-600 font-mono">
+                  {lastInvoice.date} · {lastInvoice.time}
+                </p>
                 <p className="text-[10px] text-gray-600">الكاشير: {lastInvoice.cashierName}</p>
                 <p className="text-[10px] text-gray-600">العميل: {lastInvoice.customerName}</p>
               </div>
 
-              {/* Items Table */}
               <table className="w-full text-[11px] text-right">
                 <thead>
                   <tr className="border-b border-gray-300 font-bold">
@@ -1115,93 +1474,85 @@ export const POSScreen: React.FC = () => {
                     <tr key={idx} className="border-b border-gray-100">
                       <td className="py-1 text-[10px]">{it.nameAr}</td>
                       <td className="py-1 text-center font-mono">{it.quantity}</td>
-                      <td className="py-1 text-left font-mono">{it.totalPrice}</td>
+                      <td className="py-1 text-left font-mono">
+                        {it.totalPrice.toLocaleString()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
-              {/* Totals */}
               <div className="border-t border-dashed border-gray-400 pt-2 space-y-1 text-[11px] text-right font-medium">
                 <div className="flex justify-between">
                   <span>المجموع الفرعي:</span>
-                  <span className="font-mono">{lastInvoice.subtotal} {settings.currency || 'ر.ي'}</span>
+                  <span className="font-mono">
+                    {lastInvoice.subtotal.toLocaleString()} {currencyLabel}
+                  </span>
                 </div>
                 {lastInvoice.discount > 0 && (
                   <div className="flex justify-between">
                     <span>الخصم:</span>
-                    <span className="font-mono">-{lastInvoice.discount} {settings.currency || 'ر.ي'}</span>
+                    <span className="font-mono">
+                      -{lastInvoice.discount.toLocaleString()} {currencyLabel}
+                    </span>
                   </div>
                 )}
                 {lastInvoice.tax > 0 && (
                   <div className="flex justify-between">
-                    <span>ضريبة القيمة المضافة (15%):</span>
-                    <span className="font-mono">{lastInvoice.tax} {settings.currency || 'ر.ي'}</span>
+                    <span>ضريبة القيمة المضافة ({settings.vatRate}%):</span>
+                    <span className="font-mono">
+                      {lastInvoice.tax.toLocaleString()} {currencyLabel}
+                    </span>
                   </div>
                 )}
                 <div className="flex justify-between font-black text-sm pt-1 border-t border-gray-300">
                   <span>المجموع النهائي:</span>
-                  <span className="font-mono">{lastInvoice.total} {settings.currency || 'ر.ي'}</span>
+                  <span className="font-mono">
+                    {lastInvoice.total.toLocaleString()} {currencyLabel}
+                  </span>
                 </div>
-                <div className="flex justify-between text-[10px] text-gray-600">
+                <div className="flex justify-between text-[10px] text-gray-700">
                   <span>طريقة الدفع:</span>
-                  <span>{lastInvoice.paymentMethod}</span>
+                  <span>
+                    {getPaymentMethodLabel(lastInvoice.paymentMethod)}
+                    {lastInvoice.walletName ? ` (${lastInvoice.walletName})` : ''}
+                  </span>
                 </div>
+                {lastInvoice.paymentMethod === 'split' && (
+                  <div className="flex justify-between text-[10px] text-gray-600 font-mono">
+                    <span>كاش: {(lastInvoice.cashAmount || 0).toLocaleString()}</span>
+                    <span>شبكة: {(lastInvoice.cardAmount || 0).toLocaleString()}</span>
+                  </div>
+                )}
                 {lastInvoice.changeAmount !== undefined && lastInvoice.changeAmount > 0 && (
                   <div className="flex justify-between text-[10px] text-gray-600">
                     <span>المتبقي للعميل:</span>
-                    <span className="font-mono">{lastInvoice.changeAmount} {settings.currency || 'ر.ي'}</span>
+                    <span className="font-mono">
+                      {lastInvoice.changeAmount.toLocaleString()} {currencyLabel}
+                    </span>
+                  </div>
+                )}
+                {lastInvoice.notes && (
+                  <div className="text-[10px] text-gray-600 pt-1">
+                    مرجع / ملاحظة: {lastInvoice.notes}
                   </div>
                 )}
               </div>
 
-              {/* Deterministic Scannable SVG QR & Barcode */}
+              {/* REAL Scannable Code128 Barcode & QR Code */}
               <div className="pt-2 flex flex-col items-center space-y-2">
-                <svg
-                  viewBox="0 0 120 32"
-                  className="w-44 h-8 bg-white"
-                  aria-label="باركود الفاتورة"
-                >
-                  {Array.from(lastInvoice.invoiceNumber).flatMap((ch, idx) => {
-                    const code = ch.charCodeAt(0);
-                    return [0, 1, 2, 3].map((bit) => {
-                      const on = ((code >> bit) & 1) === 1 || bit === 0;
-                      const x = 4 + idx * 10 + bit * 2.3;
-                      return on ? (
-                        <rect key={`${idx}-${bit}`} x={x} y={2} width={1.5} height={24} fill="#000" />
-                      ) : null;
-                    });
-                  })}
-                  <text x="60" y="31" textAnchor="middle" fontSize="5" fontFamily="monospace" fill="#111">
-                    {lastInvoice.invoiceNumber}
-                  </text>
-                </svg>
-
-                <svg viewBox="0 0 21 21" className="w-20 h-20 border border-gray-300 p-1 rounded bg-white">
-                  {Array.from({ length: 21 * 21 }).map((_, idx) => {
-                    const r = Math.floor(idx / 21);
-                    const c = idx % 21;
-                    const inFinder =
-                      (r < 7 && c < 7) || (r < 7 && c >= 14) || (r >= 14 && c < 7);
-                    const finderFill =
-                      r === 0 || r === 6 || c === 0 || c === 6 ||
-                      r === 14 || r === 20 || c === 14 || c === 20 ||
-                      (r >= 2 && r <= 4 && c >= 2 && c <= 4) ||
-                      (r >= 2 && r <= 4 && c >= 16 && c <= 18) ||
-                      (r >= 16 && r <= 18 && c >= 2 && c <= 4);
-                    const seedChar = (lastInvoice.qrData || lastInvoice.invoiceNumber).charCodeAt(idx % (lastInvoice.qrData || lastInvoice.invoiceNumber).length);
-                    const filled = inFinder ? finderFill : ((seedChar + r * 3 + c * 7) % 2 === 0);
-                    return filled ? <rect key={idx} x={c} y={r} width={1} height={1} fill="#111" /> : null;
-                  })}
-                </svg>
-
-                <p className="text-[9px] text-gray-500">فاتورة ضريبية مبسطة · {formatPrice(lastInvoice.total)}</p>
-                <p className="text-[9px] text-gray-600 font-semibold">{settings.receiptFooterMessage}</p>
+                <ReceiptBarcodeSvg value={lastInvoice.invoiceNumber} />
+                <ReceiptQrImage value={lastInvoice.qrData || lastInvoice.invoiceNumber} />
+                <p className="text-[9px] text-gray-500">
+                  فاتورة مبيعات · {formatPrice(lastInvoice.total)}
+                </p>
+                <p className="text-[9px] text-gray-600 font-semibold">
+                  {settings.receiptFooterMessage}
+                </p>
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex gap-2 pt-2 border-t border-gray-200">
+            <div className="flex gap-2 pt-2 border-t border-gray-200 print:hidden">
               <button
                 onClick={handlePrintReceipt}
                 className="flex-1 py-2 rounded-xl bg-black text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow"
@@ -1216,6 +1567,64 @@ export const POSScreen: React.FC = () => {
                 إغلاق
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Recent Shift Invoices / Reprint Modal */}
+      {isRecentInvoicesOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-3xl p-6 shadow-2xl text-right space-y-4 text-zinc-100">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <h3 className="text-base font-black text-white flex items-center gap-2">
+                <History className="w-5 h-5 text-cyan-400" />
+                <span>فواتير الوردية ({recentInvoices.length})</span>
+              </h3>
+              <button
+                onClick={() => setIsRecentInvoicesOpen(false)}
+                className="p-1 text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {recentInvoices.length === 0 ? (
+              <p className="py-10 text-center text-xs text-zinc-500">
+                لا توجد فواتير مصدرة في هذه الوردية بعد
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {recentInvoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-mono font-bold text-pink-400">{inv.invoiceNumber}</p>
+                      <p className="text-[11px] text-zinc-400">
+                        {inv.customerName} · {getPaymentMethodLabel(inv.paymentMethod)} · {inv.time}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-black text-white">
+                        {inv.total.toLocaleString()} {currencyLabel}
+                      </span>
+                      <button
+                        onClick={() => {
+                          setLastInvoice(inv);
+                          setIsRecentInvoicesOpen(false);
+                          setIsReceiptModalOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-800 hover:bg-pink-600 text-zinc-200 hover:text-white transition"
+                        title="إعادة طباعة الإيصال"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1249,7 +1658,8 @@ export const POSScreen: React.FC = () => {
                     <div>
                       <p className="font-bold text-white">{hc.label}</p>
                       <p className="text-[11px] text-zinc-400">
-                        {hc.items.length} أصناف · {new Date(hc.heldAt).toLocaleTimeString('ar-YE')}
+                        {hc.items.length} أصناف ·{' '}
+                        {new Date(hc.heldAt).toLocaleTimeString('ar-YE')}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1284,7 +1694,9 @@ export const POSScreen: React.FC = () => {
               <span>فتح وردية كاشير جديدة</span>
             </h3>
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">العهدة النقدية الافتتاحية ({settings.currency || 'ر.ي'}):</label>
+              <label className="block text-xs text-zinc-400 mb-1">
+                العهدة النقدية الافتتاحية ({currencyLabel}):
+              </label>
               <input
                 type="number"
                 value={openingFloat}
@@ -1292,15 +1704,23 @@ export const POSScreen: React.FC = () => {
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-pink-500"
               />
             </div>
-            <button
-              onClick={() => {
-                openShift(selectedPosStore, openingFloat);
-                setIsOpenShiftModalOpen(false);
-              }}
-              className="w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs transition"
-            >
-              تأكيد فتح الوردية
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  openShift(selectedPosStore, openingFloat);
+                  setIsOpenShiftModalOpen(false);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-xs transition"
+              >
+                تأكيد فتح الوردية
+              </button>
+              <button
+                onClick={() => setIsOpenShiftModalOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1317,24 +1737,48 @@ export const POSScreen: React.FC = () => {
             <div className="bg-zinc-950 p-4 rounded-2xl border border-zinc-800 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-zinc-400">العهدة الافتتاحية:</span>
-                <span className="font-mono text-white">{activeShift.openingCash} {settings.currency || 'ر.ي'}</span>
+                <span className="font-mono text-white">
+                  {activeShift.openingCash.toLocaleString()} {currencyLabel}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-400">مبيعات الكاش النقدية:</span>
-                <span className="font-mono text-emerald-400">+{activeShift.cashSales} {settings.currency || 'ر.ي'}</span>
+                <span className="font-mono text-emerald-400">
+                  +{activeShift.cashSales.toLocaleString()} {currencyLabel}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-400">مبيعات الشبكة (المدى):</span>
-                <span className="font-mono text-cyan-400">{activeShift.cardSales} {settings.currency || 'ر.ي'}</span>
+                <span className="text-zinc-400">مبيعات الشبكة والمحافظ:</span>
+                <span className="font-mono text-cyan-400">
+                  {activeShift.cardSales.toLocaleString()} {currencyLabel}
+                </span>
+              </div>
+              {(activeShift.walletSales || 0) > 0 && (
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-zinc-500">منها محافظ وتحويلات:</span>
+                  <span className="font-mono text-pink-300">
+                    {(activeShift.walletSales || 0).toLocaleString()} {currencyLabel}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-zinc-400">إجمالي مبيعات الوردية:</span>
+                <span className="font-mono font-bold text-white">
+                  {activeShift.totalSales.toLocaleString()} {currencyLabel}
+                </span>
               </div>
               <div className="flex justify-between font-bold border-t border-zinc-800 pt-2 text-sm text-white">
                 <span>المبلغ الكاش المتوقع بالدرج:</span>
-                <span className="font-mono text-pink-400">{activeShift.expectedCash} {settings.currency || 'ر.ي'}</span>
+                <span className="font-mono text-pink-400">
+                  {activeShift.expectedCash.toLocaleString()} {currencyLabel}
+                </span>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">المبلغ الفعلي المعدود بالدرج:</label>
+              <label className="block text-xs text-zinc-400 mb-1">
+                المبلغ الفعلي المعدود بالدرج:
+              </label>
               <input
                 type="number"
                 value={actualCashAtClose}
@@ -1342,6 +1786,20 @@ export const POSScreen: React.FC = () => {
                 placeholder={activeShift.expectedCash.toString()}
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-pink-500"
               />
+              {actualCashAtClose.trim() !== '' && (
+                <p
+                  className={`text-[11px] font-bold mt-1 font-mono ${
+                    shiftVariance === 0
+                      ? 'text-emerald-400'
+                      : shiftVariance > 0
+                      ? 'text-cyan-400'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  الفارق: {shiftVariance > 0 ? `+${shiftVariance.toLocaleString()}` : shiftVariance.toLocaleString()}{' '}
+                  {currencyLabel} ({shiftVariance === 0 ? 'مطابق تماماً' : shiftVariance > 0 ? 'زيادة بالدرج' : 'عجز بالدرج'})
+                </p>
+              )}
             </div>
 
             <div>
@@ -1358,13 +1816,20 @@ export const POSScreen: React.FC = () => {
             <div className="flex gap-2">
               <button
                 onClick={() => {
-                  const actual = parseFloat(actualCashAtClose) || activeShift.expectedCash;
-                  closeShift(actual, shiftCloseNotes);
+                  closeShift(countedCashNum, shiftCloseNotes);
                   setIsCloseShiftModalOpen(false);
                 }}
                 className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition"
               >
                 اعتماد إغلاق الوردية
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1"
+                title="طباعة التقرير"
+              >
+                <Printer className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsCloseShiftModalOpen(false)}

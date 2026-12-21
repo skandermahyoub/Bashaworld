@@ -44,8 +44,12 @@ export function mapSupabaseUser(user: SupabaseAuthUser | null): AuthUser | null 
   };
 }
 
-function isBootstrapOwnerEmail(email: string | null | undefined): boolean {
-  return Boolean(email && email.trim().toLowerCase() === BOOTSTRAP_OWNER_EMAIL);
+function isBootstrapOwnerEmail(email: string | null | undefined, emailVerified?: boolean): boolean {
+  return Boolean(
+    email &&
+      email.trim().toLowerCase() === BOOTSTRAP_OWNER_EMAIL &&
+      emailVerified !== false
+  );
 }
 
 function buildBootstrapOwnerProfile(user: AuthUser): UserProfile {
@@ -111,7 +115,7 @@ export class AuthService {
         if (isMounted) onProfileLoaded(mappedUser, profile);
       } catch (err) {
         console.error('[AuthService] Error fetching profile:', err);
-        if (isBootstrapOwnerEmail(mappedUser.email)) {
+        if (isBootstrapOwnerEmail(mappedUser.email, mappedUser.emailVerified)) {
           if (isMounted) onProfileLoaded(mappedUser, buildBootstrapOwnerProfile(mappedUser));
           return;
         }
@@ -158,7 +162,11 @@ export class AuthService {
       const { data: userData } = await supabase.auth.getUser();
       currentUser = mapSupabaseUser(userData.user);
     }
-    const isBootstrap = Boolean(currentUser && currentUser.uid === uid && isBootstrapOwnerEmail(currentUser.email));
+    const isBootstrap = Boolean(
+      currentUser &&
+        currentUser.uid === uid &&
+        isBootstrapOwnerEmail(currentUser.email, currentUser.emailVerified)
+    );
 
     const { data, error } = await supabase
       .from('profiles')
@@ -214,7 +222,7 @@ export class AuthService {
     try {
       profile = await this.getUserProfile(mapped.uid, mapped);
     } catch (err) {
-      if (isBootstrapOwnerEmail(mapped.email)) {
+      if (isBootstrapOwnerEmail(mapped.email, mapped.emailVerified)) {
         profile = buildBootstrapOwnerProfile(mapped);
       } else {
         console.warn('[AuthService] Post-login profile lookup notice:', err);
@@ -257,7 +265,7 @@ export class AuthService {
 
     if (mapped && data.session) {
       profile = await this.getUserProfile(mapped.uid, mapped).catch(() =>
-        isBootstrapOwnerEmail(mapped.email) ? buildBootstrapOwnerProfile(mapped) : null
+        isBootstrapOwnerEmail(mapped.email, mapped.emailVerified) ? buildBootstrapOwnerProfile(mapped) : null
       );
     }
 
@@ -279,6 +287,25 @@ export class AuthService {
       },
     });
 
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  /**
+   * Send password reset link via Supabase Auth email
+   */
+  static async resetPasswordForEmail(email: string): Promise<void> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/account`,
+    });
     if (error) {
       throw new Error(error.message);
     }

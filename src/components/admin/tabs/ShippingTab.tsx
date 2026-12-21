@@ -24,7 +24,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { ShippingZone } from '../../../types';
 
 export const ShippingTab: React.FC = () => {
-  const { settings, updateSettings, showToast, formatPrice } = useApp();
+  const { settings, updateSettings, showToast, formatPrice, confirmAction } = useApp();
   const { can } = useAuth();
   const zones = settings.shippingZones || [];
 
@@ -130,14 +130,20 @@ export const ShippingTab: React.FC = () => {
   };
 
   const handleDeleteZone = (zoneId: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذه المنطقة؟')) return;
-
-    const filtered = zones.filter((z) => z.id !== zoneId);
-    updateSettings({
-      ...settings,
-      shippingZones: filtered,
+    confirmAction({
+      title: 'حذف منطقة توصيل',
+      message: 'هل أنت متأكد من حذف هذه المنطقة؟',
+      confirmLabel: 'حذف',
+      variant: 'danger',
+      onConfirm: () => {
+        const filtered = zones.filter((z) => z.id !== zoneId);
+        updateSettings({
+          ...settings,
+          shippingZones: filtered,
+        });
+        showToast({ type: 'info', title: 'تم حذف منطقة التوصيل' });
+      },
     });
-    showToast({ type: 'info', title: 'تم حذف منطقة التوصيل' });
   };
 
   const handleToggleActive = (zoneId: string) => {

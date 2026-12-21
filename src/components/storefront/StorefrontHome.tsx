@@ -304,7 +304,11 @@ export const StorefrontHome: React.FC = () => {
               </span>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {['بنك الكريمي (حاسب)', 'محفظة جوالي', 'ون كاش OneCash', 'محفظة فلوسك', 'بنك القطيبي', 'بنك البسيري', 'الدفع عند الاستلام (COD)'].map((w, idx) => (
+              {(
+                settings.paymentWallets?.filter((w) => w.isActive).map((w) => w.name).length
+                  ? [...settings.paymentWallets.filter((w) => w.isActive).map((w) => w.name), 'الدفع عند الاستلام (COD)']
+                  : ['بنك الكريمي (حاسب)', 'محفظة جوالي', 'ون كاش OneCash', 'محفظة فلوسك', 'بنك القطيبي', 'بنك البسيري', 'الدفع عند الاستلام (COD)']
+              ).map((w, idx) => (
                 <span
                   key={idx}
                   className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-200 text-[11px] font-bold shadow-sm"
@@ -422,10 +426,10 @@ export const StorefrontHome: React.FC = () => {
 
           <div className="pt-8 mt-8 border-t border-zinc-200 dark:border-zinc-900 flex flex-col items-center justify-center text-center text-zinc-500 dark:text-zinc-400 text-xs gap-1.5">
             <p className="font-bold text-zinc-700 dark:text-zinc-200">
-              كافة الحقوق محفوظة لعالم الباشا ٢٠٢٧
+              {settings.footerCopyright || `كافة الحقوق محفوظة لـ ${settings.storeNameAr || 'عالم الباشا'} © ${new Date().getFullYear()}`}
             </p>
             <p className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-              نظام أوريكس للتجارة الرقمية V 10.1
+              {settings.sloganAr || 'تسوق فاخر وتوصيل سريع في عدن'}
             </p>
           </div>
         </div>

@@ -22,6 +22,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { Order, OrderStatus } from '../../types';
+import { getOrderStatusLabel, getOrderStatusBadgeClass } from '../../utils/orderStatus';
 
 const STATUS_STEPS: Array<{ key: OrderStatus; label: string }> = [
   { key: 'pending', label: 'استلام الطلب' },
@@ -150,8 +151,8 @@ export const OrderTrackingPage: React.FC = () => {
                   <span className="font-mono text-lg font-black text-pink-600 dark:text-pink-400">
                     {trackedOrder.orderNumber}
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
-                    {trackedOrder.status}
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getOrderStatusBadgeClass(trackedOrder.status)}`}>
+                    {getOrderStatusLabel(trackedOrder.status)}
                   </span>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5">
@@ -195,7 +196,7 @@ export const OrderTrackingPage: React.FC = () => {
             {isCancelled ? (
               <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 shrink-0" />
-                <span>هذا الطلب في حالة: <strong>{trackedOrder.status}</strong></span>
+                <span>هذا الطلب في حالة: <strong>{getOrderStatusLabel(trackedOrder.status)}</strong></span>
               </div>
             ) : (
               <div className="grid grid-cols-5 gap-2 text-center">
@@ -238,9 +239,14 @@ export const OrderTrackingPage: React.FC = () => {
                     className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between"
                   >
                     <span className="font-semibold text-zinc-800 dark:text-zinc-200">{item.nameAr}</span>
-                    <span className="font-mono text-pink-600 dark:text-pink-400 font-bold">
-                      {item.quantity} × {formatPrice(item.unitPrice)}
-                    </span>
+                    <div className="text-left shrink-0 mr-2">
+                      <span className="font-mono text-pink-600 dark:text-pink-400 font-bold block">
+                        {formatPrice(item.totalPrice || item.unitPrice * item.quantity)}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono">
+                        الكمية: {item.quantity}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -259,7 +265,7 @@ export const OrderTrackingPage: React.FC = () => {
                       key={idx}
                       className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-2"
                     >
-                      <span className="text-zinc-800 dark:text-zinc-200">{ev.note || ev.status}</span>
+                      <span className="text-zinc-800 dark:text-zinc-200">{ev.note || getOrderStatusLabel(ev.status)}</span>
                       <span className="font-mono text-zinc-500 shrink-0">
                         {new Date(ev.timestamp).toLocaleString('ar-YE')}
                       </span>
