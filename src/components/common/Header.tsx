@@ -70,7 +70,6 @@ export const Header: React.FC = () => {
     isActive,
     isProfileMissing,
     can,
-    signInWithGoogle,
     signOut,
     canUseUiPreview,
     previewRole,
@@ -95,21 +94,6 @@ export const Header: React.FC = () => {
         return <Gift className={`w-4 h-4 ${t.iconText}`} />;
       case 'pets':
         return <Heart className={`w-4 h-4 ${t.iconText}`} />;
-    }
-  };
-
-  const handleSignIn = async () => {
-    try {
-      await signInWithGoogle();
-      setIsDrawerOpen(false);
-    } catch (err) {
-      showToast({
-        type: 'info',
-        title: 'سجّل دخولك عبر البريد الإلكتروني',
-        message: 'يمكنك تسجيل الدخول بالبريد وكلمة المرور من شاشة حسابي أو بوابة الإدارة.',
-      });
-      setIsDrawerOpen(false);
-      setMainView('account');
     }
   };
 
@@ -595,13 +579,6 @@ export const Header: React.FC = () => {
                       >
                         <LogIn className="w-4 h-4" />
                         <span>تسجيل دخول الإدارة / الموظفين</span>
-                      </button>
-                      <button
-                        onClick={handleSignIn}
-                        disabled={isAuthLoading}
-                        className="w-full py-2 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 font-bold text-xs flex items-center justify-center gap-2 transition"
-                      >
-                        <span>الدخول عبر Google</span>
                       </button>
                     </div>
                   )}

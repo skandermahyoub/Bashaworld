@@ -56,7 +56,6 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
     authError,
     signInWithEmail,
     signUpWithEmail,
-    signInWithGoogle,
     resetPassword,
     signOut,
     refreshProfile,
@@ -267,22 +266,7 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
             </button>
           </form>
 
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
-            <span className="shrink mx-3 text-[10px] text-zinc-400 font-bold">أو</span>
-            <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            <button
-              type="button"
-              disabled={!isSupabaseReady}
-              onClick={() => signInWithGoogle().catch((e) => setLocalMsg({ type: 'error', text: e?.message || 'تعذر الاتصال بجوجل' }))}
-              className="w-full py-2.5 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-white font-extrabold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
-            >
-              <LogIn className="w-4 h-4 text-pink-500" />
-              <span>المتابعة عبر حساب Google</span>
-            </button>
+          <div className="flex flex-col gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => setMainView('storefront')}

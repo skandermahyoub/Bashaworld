@@ -41,7 +41,7 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     showToast,
     setIsCartDrawerOpen,
   } = useApp();
-  const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, signInWithGoogle, resetPassword, signOut, can, role } = useAuth();
+  const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, resetPassword, signOut, can, role } = useAuth();
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPass, setAccountPass] = useState('');
   const [isSignUpMode, setIsSignUpMode] = useState(false);
@@ -390,19 +390,6 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                         )}
                       </div>
                     </form>
-                    <button
-                      type="button"
-                      disabled={!isSupabaseReady}
-                      onClick={() =>
-                        signInWithGoogle().catch((e) =>
-                          showToast({ type: 'error', title: 'تعذر الدخول عبر Google', message: e?.message })
-                        )
-                      }
-                      className="w-full py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold flex items-center justify-center gap-2 border border-zinc-200 dark:border-zinc-700 disabled:opacity-50"
-                    >
-                      <LogIn className="w-4 h-4 text-pink-600 dark:text-pink-400" />
-                      <span>الدخول عبر Google</span>
-                    </button>
                   </div>
                 )}
               </div>
