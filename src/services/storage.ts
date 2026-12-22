@@ -1690,6 +1690,76 @@ export class StorageService {
     return stampedProduct;
   }
 
+  static bulkSaveProducts(
+    items: Product[],
+    actorName = 'المدير'
+  ): { added: number; updated: number } {
+    if (items.length === 0) return { added: 0, updated: 0 };
+
+    const products = this.getProducts();
+    const indexById = new Map<string, number>();
+    products.forEach((p, idx) => indexById.set(p.id, idx));
+
+    const nowIso = new Date().toISOString();
+    const cloudRows: Array<{
+      id: string;
+      store_id: string;
+      status: string;
+      stock: number;
+      data: Product;
+      updated_at: string;
+    }> = [];
+
+    let added = 0;
+    let updated = 0;
+    const newlyAdded: Product[] = [];
+
+    for (const item of items) {
+      const stamped: Product = { ...item, updatedAt: nowIso };
+      const existingIdx = indexById.get(stamped.id);
+      if (existingIdx !== undefined) {
+        products[existingIdx] = stamped;
+        updated += 1;
+      } else {
+        newlyAdded.push(stamped);
+        added += 1;
+      }
+      cloudRows.push({
+        id: stamped.id,
+        store_id: stamped.storeId,
+        status: stamped.status || 'active',
+        stock: stamped.stock ?? 0,
+        data: sanitizeForCloud(stamped),
+        updated_at: nowIso,
+      });
+    }
+
+    const mergedProducts = [...newlyAdded.reverse(), ...products];
+    setJSON(KEYS.PRODUCTS, mergedProducts);
+    this.logAudit(
+      actorName,
+      'Admin',
+      'استيراد منتجات جماعي (Excel)',
+      `تم استيراد ${items.length} منتج`,
+      `جديد: ${added}`,
+      `محدّث: ${updated}`
+    );
+
+    // Sync in chunks of 50 rows to Supabase
+    for (let i = 0; i < cloudRows.length; i += 50) {
+      const chunk = cloudRows.slice(i, i + 50);
+      const batchId = `bulk-products-${Date.now()}-${i}`;
+      withAuthenticatedCloud(
+        async (client) => {
+          await checkSupabaseResult(client.from('products').upsert(chunk), 'Bulk upsert products');
+        },
+        { table: 'products', op: 'upsert', rowId: batchId, payload: chunk }
+      );
+    }
+
+    return { added, updated };
+  }
+
   static duplicateProduct(productId: string, actorName = 'المدير'): Product | null {
     const original = this.getProductById(productId);
     if (!original) return null;

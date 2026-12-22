@@ -60,6 +60,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { ProductFormModal } from './ProductFormModal';
+import { ProductImportModal } from './ProductImportModal';
 import { HeroSlidesTab } from './tabs/HeroSlidesTab';
 import { WalletsTab } from './tabs/WalletsTab';
 import { ShippingTab } from './tabs/ShippingTab';
@@ -209,6 +210,7 @@ export const AdminLayout: React.FC = () => {
 
   // Product Modal state
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
+  const [isImportProductsModalOpen, setIsImportProductsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // New Purchase Order Modal state
@@ -1075,7 +1077,7 @@ export const AdminLayout: React.FC = () => {
                     إدارة شاملة لكتالوج الأقسام الخمسة · رفع صور حقيقية · إدارة الخيارات (Variants) والمخزون والباركود
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
                       const today = new Date().toISOString().split('T')[0];
@@ -1103,6 +1105,15 @@ export const AdminLayout: React.FC = () => {
                     <Download className="w-4 h-4 text-emerald-400" />
                     <span>تصدير Excel</span>
                   </button>
+                  {can('products.create') && (
+                    <button
+                      onClick={() => setIsImportProductsModalOpen(true)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 font-bold text-xs transition"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>استيراد Excel / CSV</span>
+                    </button>
+                  )}
                   {can('products.create') && (
                     <button
                       onClick={() => {
@@ -1650,6 +1661,25 @@ export const AdminLayout: React.FC = () => {
           )}
         </div>
       </main>
+
+      {/* Bulk Excel / CSV Product Import Modal */}
+      <ProductImportModal
+        isOpen={isImportProductsModalOpen}
+        onClose={() => setIsImportProductsModalOpen(false)}
+        stores={stores}
+        categories={categories}
+        existingProducts={products}
+        actorName={userProfile?.displayName || currentUser.name}
+        currencySymbol={settings.currency || 'ر.ي'}
+        onImported={({ added, updated, skipped }) => {
+          refreshData();
+          showToast({
+            type: 'success',
+            title: 'تم استيراد المنتجات وحفظها بنجاح',
+            message: `جديد: ${added} · محدّث: ${updated}${skipped > 0 ? ` · متخطى: ${skipped}` : ''}`,
+          });
+        }}
+      />
 
       {/* Add / Edit Commercial Product Modal */}
       {isNewProductModalOpen && (
