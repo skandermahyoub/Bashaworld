@@ -1401,7 +1401,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   headerAnnouncement: '📍 فرعنا في عدن - خور مكسر | خدمة التوصيل متوفرة لجميع مديريات عدن | الدفع عبر كافة المحافظ الرقمية (الكريمي، جوالي، ون كاش، فلوسك، القطيبي)',
   showHeaderAnnouncement: true,
   footerAbout: 'عالم الباشا للتسوق — منظومة تجارية متكاملة ورائدة في عدن تجمع خمسة أقسام حصرية: الباشا شيشة، الباشا فيب، الباشا بيرفيوم، الباشا بوتيك، والباشا بيتس، بأعلى معايير الجودة وخدمة توصيل فورية.',
-  footerCopyright: '© 2026 عالم الباشا (ALBASHA WORLD) - فرع عدن - خور مكسر. جميع الحقوق محفوظة.',
+  footerCopyright: '© ٢٠٢٧ عالم الباشا (ALBASHA WORLD) - فرع عدن - خور مكسر. جميع الحقوق محفوظة.',
   socialLinks: {
     facebook: 'https://facebook.com',
     instagram: 'https://instagram.com',

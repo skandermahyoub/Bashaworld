@@ -16,11 +16,13 @@ import {
   X,
   PlusCircle,
   ShieldAlert,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
 import { PurchaseOrder, StoreId } from '../../../types';
+import { exportWorkbookToXlsx } from '../../../utils/excelExport';
 
 export const PurchasingTab: React.FC = () => {
   const { stores, refreshCounter, refreshData, showToast, formatPrice, currentUser, confirmAction } = useApp();
@@ -214,13 +216,40 @@ export const PurchasingTab: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenNewPO}
-          className="px-4 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-pink-500/20 transition hover:scale-105 active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إصدار أمر شراء (PO)</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const today = new Date().toISOString().split('T')[0];
+              exportWorkbookToXlsx(`albasha-purchase-orders-${today}.xlsx`, [
+                {
+                  name: 'أوامر الشراء',
+                  rows: filteredPOs.map((po) => ({
+                    'رقم الأمر': po.poNumber,
+                    'المورد': po.supplierName,
+                    'الحالة': po.status === 'received' ? 'تم الاستلام' : po.status === 'cancelled' ? 'ملغي' : 'قيد التوريد',
+                    'عدد الأصناف': po.items.length,
+                    'الإجمالي': po.totalCost,
+                    'التسليم المتوقع': po.expectedDelivery || '',
+                    'تاريخ الإنشاء': po.createdAt ? new Date(po.createdAt).toLocaleDateString('ar-YE') : '',
+                    'ملاحظات': po.notes || '',
+                  })),
+                },
+              ]);
+              showToast({ type: 'success', title: 'تم تصدير أوامر الشراء إلى Excel' });
+            }}
+            className="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition"
+          >
+            <Download className="w-4 h-4 text-emerald-400" />
+            <span>تصدير Excel</span>
+          </button>
+          <button
+            onClick={handleOpenNewPO}
+            className="px-4 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-pink-500/20 transition hover:scale-105 active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إصدار أمر شراء (PO)</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}

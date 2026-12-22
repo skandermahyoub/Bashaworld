@@ -39,7 +39,7 @@ export const FloatingSideDock: React.FC = () => {
     const text = 'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.';
     const cleanPhone = (settings.whatsapp || '967777313313').replace(/\D/g, '');
     const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (

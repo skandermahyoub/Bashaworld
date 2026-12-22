@@ -17,6 +17,8 @@ import {
   X,
   ShieldAlert,
   Clock,
+  Trash2,
+  Power,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -24,7 +26,7 @@ import { StorageService } from '../../../services/storage';
 import { Branch } from '../../../types';
 
 export const BranchesTab: React.FC = () => {
-  const { refreshCounter, refreshData, showToast, currentUser } = useApp();
+  const { refreshCounter, refreshData, showToast, currentUser, confirmAction } = useApp();
   const { can, userProfile } = useAuth();
 
   const branches = useMemo(() => StorageService.getBranches(), [refreshCounter]);
@@ -110,6 +112,15 @@ export const BranchesTab: React.FC = () => {
       showToast({ type: 'warning', title: 'يرجى التحقق من بيانات التحويل والكمية' });
       return;
     }
+    const availableInSource = prod.branchStock?.[fromB.id] ?? prod.stock;
+    if (transferQty > availableInSource) {
+      showToast({
+        type: 'error',
+        title: 'الكمية أكبر من المتاح في الفرع المصدر',
+        message: `المتاح في ${fromB.nameAr}: ${availableInSource} وحدة`,
+      });
+      return;
+    }
 
     StorageService.createStockTransfer({
       fromBranchId: fromB.id,
@@ -142,6 +153,37 @@ export const BranchesTab: React.FC = () => {
     } catch (err) {
       showToast({ type: 'error', title: 'تعذر الاستلام', message: (err as Error).message });
     }
+  };
+
+  const handleToggleBranchActive = (branch: Branch) => {
+    StorageService.saveBranch({ ...branch, active: !branch.active });
+    refreshData();
+    showToast({
+      type: 'info',
+      title: branch.active ? `تم تعطيل فرع "${branch.nameAr}"` : `تم تفعيل فرع "${branch.nameAr}"`,
+    });
+  };
+
+  const handleDeleteBranch = (branch: Branch) => {
+    if (branch.isDefault || branches.length <= 1) {
+      showToast({ type: 'warning', title: 'لا يمكن حذف الفرع الرئيسي أو الوحيد' });
+      return;
+    }
+    confirmAction({
+      title: 'حذف فرع / مستودع',
+      message: `هل أنت متأكد من حذف "${branch.nameAr}"؟`,
+      confirmLabel: 'حذف الفرع',
+      variant: 'danger',
+      onConfirm: () => {
+        try {
+          StorageService.deleteBranch(branch.id);
+          refreshData();
+          showToast({ type: 'info', title: `تم حذف الفرع "${branch.nameAr}"` });
+        } catch (err) {
+          showToast({ type: 'error', title: 'تعذر الحذف', message: (err as Error).message });
+        }
+      },
+    });
   };
 
   return (
@@ -200,16 +242,43 @@ export const BranchesTab: React.FC = () => {
                       الفرع الرئيسي
                     </span>
                   )}
+                  {!branch.active && (
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-bold">
+                      معطل
+                    </span>
+                  )}
                 </div>
                 <span className="text-[11px] font-mono text-zinc-500">كود: {branch.code}</span>
               </div>
               {canManageBranches && (
-                <button
-                  onClick={() => openEditBranch(branch)}
-                  className="text-[11px] text-pink-400 hover:underline font-bold"
-                >
-                  تعديل
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => openEditBranch(branch)}
+                    className="text-[11px] text-pink-400 hover:underline font-bold"
+                  >
+                    تعديل
+                  </button>
+                  <button
+                    onClick={() => handleToggleBranchActive(branch)}
+                    title={branch.active ? 'تعطيل الفرع' : 'تفعيل الفرع'}
+                    className={`p-1 rounded-lg border transition ${
+                      branch.active
+                        ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-amber-400'
+                        : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                    }`}
+                  >
+                    <Power className="w-3 h-3" />
+                  </button>
+                  {!branch.isDefault && branches.length > 1 && (
+                    <button
+                      onClick={() => handleDeleteBranch(branch)}
+                      title="حذف الفرع"
+                      className="p-1 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-rose-400 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -457,9 +526,14 @@ export const BranchesTab: React.FC = () => {
                 onChange={(e) => setTransferProductId(e.target.value)}
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
               >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.nameAr} (المتوفر: {p.stock})</option>
-                ))}
+                {products.map((p) => {
+                  const avail = p.branchStock?.[fromBranchId] ?? p.stock;
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.nameAr} (المتاح بالفرع المصدر: {avail})
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -472,6 +546,19 @@ export const BranchesTab: React.FC = () => {
                 onChange={(e) => setTransferQty(parseInt(e.target.value) || 1)}
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono"
               />
+              {(() => {
+                const selectedProd = products.find((p) => p.id === transferProductId);
+                if (!selectedProd) return null;
+                const avail = selectedProd.branchStock?.[fromBranchId] ?? selectedProd.stock;
+                if (transferQty > avail) {
+                  return (
+                    <p className="text-[11px] text-rose-400 font-bold mt-1">
+                      الكمية المطلوبة أكبر من المتاح في الفرع المصدر ({avail} وحدة)
+                    </p>
+                  );
+                }
+                return null;
+              })()}
             </div>
             <div>
               <label className="block text-zinc-400 mb-1">ملاحظات النقل</label>

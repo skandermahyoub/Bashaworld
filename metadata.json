@@ -1,6 +1,6 @@
 {
   "name": "عالم الباشا | ALBASHA WORLD",
   "description": "المنصة التجارية ونقاط البيع المتكاملة لإدارة المتاجر الخمسة: شيشة، فيب، عطور، بوتيك هدايا، ومستلزمات حيوانات أليفة.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

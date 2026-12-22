@@ -37,6 +37,9 @@ export interface AuthContextType {
   ) => Promise<{ needsEmailConfirmation: boolean }>;
   signInWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 
@@ -53,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const [previewRole, setPreviewRoleState] = useState<UserRole | null>(null);
   const prevSessionRef = useRef<{ uid: string | null; isStaff: boolean }>({ uid: null, isStaff: false });
 
@@ -83,6 +87,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const msg = error instanceof Error ? error.message : 'خطأ في التحقق من جلسة Supabase Auth';
         setAuthError(msg);
         setIsLoading(false);
+      },
+      () => {
+        setIsPasswordRecovery(true);
       }
     );
 
@@ -152,6 +159,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthError(msg);
       throw err;
     }
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    setAuthError(null);
+    try {
+      await AuthService.updatePassword(newPassword);
+      setIsPasswordRecovery(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تحديث كلمة المرور';
+      setAuthError(msg);
+      throw err;
+    }
+  }, []);
+
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -232,6 +255,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signUpWithEmail,
         signInWithGoogle,
         resetPassword,
+        updatePassword,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         signOut,
         refreshProfile,
         canUseUiPreview,

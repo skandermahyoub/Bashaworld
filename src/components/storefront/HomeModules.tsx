@@ -936,7 +936,7 @@ export const ContactSection: React.FC = () => {
     }
     const compiled = `مرحباً عالم الباشا،\nالاسم: ${name || 'عميل'}\nالموضوع: ${topic}\nالرسالة: ${message}`;
     const waUrl = `https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '')}?text=${encodeURIComponent(compiled)}`;
-    window.open(waUrl, '_blank');
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
     showToast({ type: 'success', title: 'جاري تحويلك لخدمة العملاء عبر واتساب' });
     setMessage('');
   };
@@ -967,13 +967,13 @@ export const ContactSection: React.FC = () => {
               <div className="w-8 h-8 rounded-xl bg-pink-500/12 text-pink-600 dark:text-pink-400 flex items-center justify-center shrink-0">
                 <Phone className="w-4 h-4" />
               </div>
-              <span className="font-mono font-bold">{settings.phone}</span>
+              <span dir="ltr" className="font-mono font-bold inline-block text-left">{settings.phone}</span>
             </div>
             <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-200">
               <div className="w-8 h-8 rounded-xl bg-pink-500/12 text-pink-600 dark:text-pink-400 flex items-center justify-center shrink-0">
                 <Mail className="w-4 h-4" />
               </div>
-              <span className="font-mono">{settings.email}</span>
+              <span dir="ltr" className="font-mono inline-block text-left">{settings.email}</span>
             </div>
           </div>
         </div>

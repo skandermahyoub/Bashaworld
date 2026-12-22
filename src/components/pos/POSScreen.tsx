@@ -1446,7 +1446,7 @@ export const POSScreen: React.FC = () => {
                     lastInvoice.storeId}
                 </p>
                 {settings.phone && (
-                  <p className="text-[10px] text-gray-600 font-mono">{settings.phone}</p>
+                  <p dir="ltr" className="text-[10px] text-gray-600 font-mono">{settings.phone}</p>
                 )}
                 {settings.address && (
                   <p className="text-[9px] text-gray-500">{settings.address}</p>

@@ -22,6 +22,7 @@ import {
   AlertTriangle,
   Info,
   Copy,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -31,7 +32,7 @@ import { AuditLog, StoreId } from '../../../types';
 import { UserProfile, UserRole, ROLE_DEFINITIONS } from '../../../types/auth';
 
 export const TeamTab: React.FC = () => {
-  const { stores, refreshData, showToast } = useApp();
+  const { stores, refreshData, showToast, confirmAction } = useApp();
   const { authUser, userProfile, role, realRole, can } = useAuth();
 
   const [staffUsers, setStaffUsers] = useState<UserProfile[]>([]);
@@ -180,6 +181,45 @@ export const TeamTab: React.FC = () => {
     showToast({ type: 'info', title: 'تم نسخ الـ UID إلى الحافظة' });
   };
 
+  const handleDeleteStaff = (u: UserProfile) => {
+    if (realRole !== 'owner') {
+      showToast({ type: 'error', title: 'فقط مالك النظام يمكنه إزالة حسابات الموظفين' });
+      return;
+    }
+    if (authUser?.uid === u.uid) {
+      showToast({ type: 'warning', title: 'لا يمكنك حذف حسابك الشخصي أثناء تسجيل الدخول' });
+      return;
+    }
+    confirmAction({
+      title: 'إزالة موظف من الفريق',
+      message: `هل أنت متأكد من فصل صلاحيات الموظف "${u.displayName}" وحذف ملفه الوظيفي من جدول الصلاحيات؟`,
+      confirmLabel: 'فصل وإزالة',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          await AuthService.deleteStaffProfile(u.uid);
+          await AuthService.logAuditToCloud({
+            userName: userProfile?.displayName || authUser?.email || 'Owner',
+            userRole: realRole || 'owner',
+            action: 'إزالة موظف من فريق العمل',
+            entity: `${u.displayName} (${u.uid})`,
+            oldValue: u.role,
+            newValue: 'removed',
+          });
+          await loadStaff();
+          refreshData();
+          showToast({ type: 'info', title: `تم فصل الموظف "${u.displayName}" بنجاح` });
+        } catch (err) {
+          showToast({
+            type: 'error',
+            title: 'تعذر حذف الموظف',
+            message: err instanceof Error ? err.message : 'تحقق من الاتصال بـ Supabase',
+          });
+        }
+      },
+    });
+  };
+
   if (!can('team.view')) {
     return (
       <div className="p-10 rounded-3xl bg-zinc-900 border border-rose-500/30 text-center space-y-3">
@@ -291,13 +331,24 @@ export const TeamTab: React.FC = () => {
                   </div>
 
                   {can('team.manage') && (realRole === 'owner' || u.role !== 'owner') && (
-                    <button
-                      onClick={() => handleOpenEdit(u)}
-                      className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
-                      title="تعديل الصلاحيات"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleOpenEdit(u)}
+                        className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
+                        title="تعديل الصلاحيات"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      {realRole === 'owner' && !isCurrent && (
+                        <button
+                          onClick={() => handleDeleteStaff(u)}
+                          className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition"
+                          title="فصل وإزالة الموظف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

@@ -19,11 +19,20 @@ import {
   Printer,
   Calendar,
   ShieldAlert,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
-import { ReturnRecord, Product, StoreId } from '../../../types';
+import { ReturnRecord, Product } from '../../../types';
+import { exportWorkbookToXlsx } from '../../../utils/excelExport';
+
+const REFUND_METHOD_LABELS: Record<ReturnRecord['refundMethod'], string> = {
+  cash: 'نقداً (كاش)',
+  card: 'شبكة / بطاقة',
+  wallet: 'محفظة رقمية',
+  exchange: 'استبدال بمنتج',
+};
 
 export const ReturnsTab: React.FC = () => {
   const { refreshCounter, stores, refreshData, showToast, formatPrice, currentUser } = useApp();
@@ -32,11 +41,13 @@ export const ReturnsTab: React.FC = () => {
   const products = useMemo(() => StorageService.getProducts(), [refreshCounter]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [conditionFilter, setConditionFilter] = useState<'all' | 'like_new' | 'opened' | 'damaged'>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedReturn, setSelectedReturn] = useState<ReturnRecord | null>(null);
 
   // New Return Form State
   const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [referenceType, setReferenceType] = useState<'invoice' | 'order'>('invoice');
+  const [refundMethod, setRefundMethod] = useState<ReturnRecord['refundMethod']>('cash');
   const [returnQty, setReturnQty] = useState<number>(1);
   const [returnCondition, setReturnCondition] = useState<'like_new' | 'opened' | 'damaged'>('like_new');
   const [returnReason, setReturnReason] = useState<string>('رغبة العميل في الاستبدال');
@@ -46,14 +57,43 @@ export const ReturnsTab: React.FC = () => {
   const [customerName, setCustomerName] = useState<string>('');
 
   const filteredReturns = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return returns.filter((r: ReturnRecord) => {
-      return (
-        r.returnNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.reason.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+      const matchesCond = conditionFilter === 'all' || r.condition === conditionFilter;
+      const matchesQ =
+        !q ||
+        r.returnNumber.toLowerCase().includes(q) ||
+        r.productName.toLowerCase().includes(q) ||
+        r.reason.toLowerCase().includes(q) ||
+        (r.referenceId || '').toLowerCase().includes(q) ||
+        (r.customerName || '').toLowerCase().includes(q);
+      return matchesCond && matchesQ;
     });
-  }, [returns, searchQuery]);
+  }, [returns, searchQuery, conditionFilter]);
+
+  const handleExportReturnsExcel = () => {
+    const today = new Date().toISOString().split('T')[0];
+    exportWorkbookToXlsx(`albasha-returns-${today}.xlsx`, [
+      {
+        name: 'سجل المرتجعات',
+        rows: filteredReturns.map((r) => ({
+          'رقم المرتجع': r.returnNumber,
+          'نوع المرجع': r.referenceType === 'order' ? 'طلب إلكتروني' : 'فاتورة كاشير',
+          'رقم المرجع': r.referenceId || '',
+          'المنتج': r.productName,
+          'العميل': r.customerName || '',
+          'الكمية': r.quantity,
+          'الحالة': r.condition === 'like_new' ? 'كالجديد' : r.condition === 'opened' ? 'مفتوح' : 'تالف',
+          'طريقة الاسترداد': REFUND_METHOD_LABELS[r.refundMethod] || r.refundMethod,
+          'المبلغ المسترد': r.refundAmount,
+          'معاد للمخزون': r.returnedToInventory ? 'نعم' : 'لا',
+          'السبب': r.reason,
+          'التاريخ': new Date(r.createdAt).toLocaleDateString('ar-YE'),
+        })),
+      },
+    ]);
+    showToast({ type: 'success', title: 'تم تصدير سجل المرتجعات إلى Excel' });
+  };
 
   if (!can('orders.manage')) {
     return (
@@ -68,6 +108,8 @@ export const ReturnsTab: React.FC = () => {
     if (products.length === 0) return;
     const p = products[0];
     setSelectedProductId(p.id);
+    setReferenceType('invoice');
+    setRefundMethod('cash');
     setReturnQty(1);
     setReturnCondition('like_new');
     setReturnReason('رغبة العميل في التبديل');
@@ -102,8 +144,10 @@ export const ReturnsTab: React.FC = () => {
 
     StorageService.processReturn(
       {
-        referenceType: 'invoice',
-        referenceId: invoiceNumber.trim() || `INV-${Date.now().toString().slice(-5)}`,
+        referenceType,
+        referenceId:
+          invoiceNumber.trim() ||
+          `${referenceType === 'order' ? 'ORD' : 'INV'}-${Date.now().toString().slice(-5)}`,
         storeId: prod.storeId,
         productId: prod.id,
         productName: prod.nameAr,
@@ -111,7 +155,7 @@ export const ReturnsTab: React.FC = () => {
         reason: returnReason.trim() || 'مرتجع عادي',
         condition: returnCondition,
         refundAmount: Number(refundAmount) || 0,
-        refundMethod: 'cash',
+        refundMethod,
         returnedToInventory: returnToInventory && returnCondition !== 'damaged',
         status: 'approved',
         customerName: customerName.trim() || 'عميل المحل',
@@ -144,13 +188,22 @@ export const ReturnsTab: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenNewReturn}
-          className="px-4 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-pink-500/20 transition hover:scale-105 active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>تسجيل مرتجع جديد</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleExportReturnsExcel}
+            className="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-bold text-xs flex items-center gap-1.5 transition"
+          >
+            <Download className="w-4 h-4 text-emerald-400" />
+            <span>تصدير Excel</span>
+          </button>
+          <button
+            onClick={handleOpenNewReturn}
+            className="px-4 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-pink-500/20 transition hover:scale-105 active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>تسجيل مرتجع جديد</span>
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -173,16 +226,38 @@ export const ReturnsTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="relative bg-zinc-900 p-3 rounded-2xl border border-zinc-800">
-        <Search className="w-4 h-4 text-zinc-400 absolute right-6 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="بحث برقم المرتجع، اسم الصنف، أو سبب الإرجاع..."
-          className="w-full bg-zinc-800 border border-zinc-700 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-pink-500"
-        />
+      {/* Search & Filter Bar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-zinc-900 p-3 rounded-2xl border border-zinc-800">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="بحث برقم المرتجع، المرجع، العميل، الصنف، أو سبب الإرجاع..."
+            className="w-full bg-zinc-800 border border-zinc-700 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-pink-500"
+          />
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto text-xs pb-1 sm:pb-0">
+          {([
+            ['all', 'الكل'],
+            ['like_new', 'كالجديد'],
+            ['opened', 'مفتوح'],
+            ['damaged', 'تالف'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setConditionFilter(key)}
+              className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 ${
+                conditionFilter === key
+                  ? 'bg-pink-600 text-white'
+                  : 'bg-zinc-800 text-zinc-400 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Returns List */}
@@ -214,6 +289,8 @@ export const ReturnsTab: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
                     <span>السبب: <strong className="text-zinc-200">{r.reason}</strong></span>
                     <span>الحالة: <strong className="text-pink-300">{r.condition === 'like_new' ? 'كالجديد' : r.condition === 'opened' ? 'مفتوح' : 'تالف'}</strong></span>
+                    <span>الاسترداد: <strong className="text-cyan-300">{REFUND_METHOD_LABELS[r.refundMethod] || r.refundMethod}</strong></span>
+                    <span>المرجع: <strong className="font-mono text-zinc-300">{r.referenceId}</strong> ({r.referenceType === 'order' ? 'طلب' : 'فاتورة'})</span>
                     {r.customerName && <span>العميل: {r.customerName}</span>}
                     {r.returnedToInventory && (
                       <span className="text-emerald-400 flex items-center gap-1 font-bold">
@@ -301,7 +378,32 @@ export const ReturnsTab: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-zinc-400 mb-1">المبلغ المالي المسترد *</label>
+                  <label className="block text-zinc-400 mb-1">نوع المرجع</label>
+                  <select
+                    value={referenceType}
+                    onChange={(e) => setReferenceType(e.target.value as 'invoice' | 'order')}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
+                  >
+                    <option value="invoice">فاتورة كاشير (POS)</option>
+                    <option value="order">طلب إلكتروني (Storefront)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">رقم الفاتورة / الطلب</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={invoiceNumber}
+                    onChange={(e) => setInvoiceNumber(e.target.value)}
+                    placeholder={referenceType === 'order' ? 'ORD-...' : 'INV-...'}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-left"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-zinc-400 mb-1">المبلغ المسترد *</label>
                   <input
                     type="number"
                     min="0"
@@ -312,7 +414,21 @@ export const ReturnsTab: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-zinc-400 mb-1">اسم العميل (اختياري)</label>
+                  <label className="block text-zinc-400 mb-1">طريقة الاسترداد</label>
+                  <select
+                    value={refundMethod}
+                    onChange={(e) => setRefundMethod(e.target.value as ReturnRecord['refundMethod'])}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white"
+                  >
+                    <option value="cash">نقداً (كاش)</option>
+                    <option value="card">شبكة / بطاقة</option>
+                    <option value="wallet">محفظة رقمية</option>
+                    <option value="exchange">استبدال بمنتج</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-zinc-400 mb-1">اسم العميل</label>
                   <input
                     type="text"
                     value={customerName}

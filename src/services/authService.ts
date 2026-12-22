@@ -95,7 +95,8 @@ export class AuthService {
    */
   static subscribeToAuth(
     onProfileLoaded: (user: AuthUser | null, profile: UserProfile | null) => void,
-    onError?: (error: unknown) => void
+    onError?: (error: unknown) => void,
+    onPasswordRecovery?: () => void
   ): () => void {
     if (!supabase || !isSupabaseConfigured) {
       onProfileLoaded(null, null);
@@ -141,7 +142,10 @@ export class AuthService {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' && onPasswordRecovery) {
+        onPasswordRecovery();
+      }
       handleSessionUser(session?.user || null);
     });
 
@@ -306,6 +310,22 @@ export class AuthService {
     const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo: `${window.location.origin}/account`,
     });
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  /**
+   * Update authenticated user's password (used after PASSWORD_RECOVERY link)
+   */
+  static async updatePassword(newPassword: string): Promise<void> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+    }
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.');
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
       throw new Error(error.message);
     }

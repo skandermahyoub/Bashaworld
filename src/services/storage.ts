@@ -1401,6 +1401,23 @@ export class StorageService {
     return branch;
   }
 
+  static deleteBranch(branchId: string): void {
+    const branches = this.getBranches();
+    const target = branches.find((b) => b.id === branchId);
+    if (!target) return;
+    if (target.isDefault || branches.length <= 1) {
+      throw new Error('لا يمكن حذف الفرع الرئيسي أو الوحيد');
+    }
+    const next = branches.filter((b) => b.id !== branchId);
+    setJSON(KEYS.BRANCHES, next);
+    withAuthenticatedCloud(
+      async (client) => {
+        await checkSupabaseResult(client.from('branches').delete().eq('id', branchId), 'Delete branch');
+      },
+      { table: 'branches', op: 'delete', rowId: branchId }
+    );
+  }
+
   static getStockTransfers(): StockTransfer[] {
     return getJSON<StockTransfer[]>(KEYS.STOCK_TRANSFERS, []);
   }
@@ -1458,8 +1475,13 @@ export class StorageService {
           ...(prod.branchStock || { 'branch-khor': prod.stock }),
         };
         const fromQty = branchStock[transfer.fromBranchId] ?? prod.stock;
+        if (fromQty < item.quantity) {
+          throw new Error(
+            `الرصيد غير كافٍ في فرع ${transfer.fromBranchName} للصنف "${prod.nameAr}" (المتاح: ${fromQty}، المطلوب: ${item.quantity})`
+          );
+        }
         const toQty = branchStock[transfer.toBranchId] ?? 0;
-        branchStock[transfer.fromBranchId] = Math.max(0, fromQty - item.quantity);
+        branchStock[transfer.fromBranchId] = fromQty - item.quantity;
         branchStock[transfer.toBranchId] = toQty + item.quantity;
         prod.branchStock = branchStock;
         prod.updatedAt = new Date().toISOString();

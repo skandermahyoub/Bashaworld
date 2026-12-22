@@ -305,7 +305,7 @@ ${order.customerNotes ? `ملاحظات: ${order.customerNotes}` : ''}`;
 
     const cleanNumber = (settings.whatsapp || '967777313313').replace(/\D/g, '');
     const url = `https://wa.me/${cleanNumber}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (

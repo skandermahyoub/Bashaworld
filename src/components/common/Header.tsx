@@ -141,7 +141,7 @@ export const Header: React.FC = () => {
   return (
     <>
       {/* Minimal Sticky Header: ONLY Logo + Name + Small Slogan + Main Menu Button */}
-      <header className="sticky top-0 z-40 w-full border-b border-zinc-200/90 dark:border-zinc-800/80 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xl transition-colors duration-300">
+      <header className="fixed top-0 inset-x-0 z-40 w-full border-b border-zinc-200/90 dark:border-zinc-800/80 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl shadow-sm transition-colors duration-300">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* App Logo + Store Name + Small Slogan Underneath */}
           <button

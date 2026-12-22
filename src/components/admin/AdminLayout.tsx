@@ -84,6 +84,8 @@ import { useAuth } from '../../context/AuthContext';
 import { Permission, ROLE_DEFINITIONS } from '../../types/auth';
 import { StorageService } from '../../services/storage';
 import { resolveReceiptViewUrl } from '../../services/mediaService';
+import { exportWorkbookToXlsx } from '../../utils/excelExport';
+import { getOrderStatusLabel, getPaymentMethodLabel } from '../../utils/orderStatus';
 import {
   StoreId,
   Order,
@@ -867,6 +869,34 @@ export const AdminLayout: React.FC = () => {
                     متابعة وتأكيد وتجهيز وتسليم الطلبات مع خط زمني متكامل
                   </p>
                 </div>
+                <button
+                  onClick={() => {
+                    const today = new Date().toISOString().split('T')[0];
+                    exportWorkbookToXlsx(`albasha-orders-${today}.xlsx`, [
+                      {
+                        name: 'الطلبات الإلكترونية',
+                        rows: orders.map((o) => ({
+                          'رقم الطلب': o.orderNumber,
+                          'العميل': o.customerName,
+                          'الهاتف': o.customerPhone,
+                          'المدينة': o.customerCity,
+                          'المنطقة': o.customerArea || '',
+                          'الحالة': getOrderStatusLabel(o.status),
+                          'طريقة الدفع': getPaymentMethodLabel(o.paymentMethod),
+                          'الشحن': o.shippingFee || 0,
+                          'الخصم': o.discount || 0,
+                          'الإجمالي': o.total || 0,
+                          'التاريخ': o.createdAt ? new Date(o.createdAt).toLocaleDateString('ar-YE') : '',
+                        })),
+                      },
+                    ]);
+                    showToast({ type: 'success', title: 'تم تصدير قائمة الطلبات إلى Excel' });
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-bold text-xs transition"
+                >
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  <span>تصدير Excel</span>
+                </button>
               </div>
 
               {orders.length === 0 ? (
@@ -1045,8 +1075,35 @@ export const AdminLayout: React.FC = () => {
                     إدارة شاملة لكتالوج الأقسام الخمسة · رفع صور حقيقية · إدارة الخيارات (Variants) والمخزون والباركود
                   </p>
                 </div>
-                {can('products.create') && (
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      const today = new Date().toISOString().split('T')[0];
+                      exportWorkbookToXlsx(`albasha-products-${today}.xlsx`, [
+                        {
+                          name: 'المنتجات',
+                          rows: products.map((p) => ({
+                            'الاسم': p.nameAr,
+                            'القسم': stores.find((s) => s.id === p.storeId)?.nameAr || p.storeId,
+                            'SKU': p.sku || '',
+                            'الباركود': p.barcode || '',
+                            'الماركة': p.brand || '',
+                            'سعر البيع': p.sellingPrice || 0,
+                            'سعر التكلفة': p.costPrice || 0,
+                            'المخزون': p.stock || 0,
+                            'الوحدة': p.unit || '',
+                            'الحالة': p.status === 'active' ? 'نشط' : 'مؤرشف',
+                          })),
+                        },
+                      ]);
+                      showToast({ type: 'success', title: 'تم تصدير كتالوج المنتجات إلى Excel' });
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-bold text-xs transition"
+                  >
+                    <Download className="w-4 h-4 text-emerald-400" />
+                    <span>تصدير Excel</span>
+                  </button>
+                  {can('products.create') && (
                     <button
                       onClick={() => {
                         setEditingProduct(null);
@@ -1057,8 +1114,8 @@ export const AdminLayout: React.FC = () => {
                       <Plus className="w-4 h-4" />
                       <span>إضافة منتج تجاري جديد</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* Filters & Search Toolbar */}

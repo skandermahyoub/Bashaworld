@@ -404,7 +404,7 @@ export const StorefrontHome: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
                 <Phone className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
-                <span>{settings.phone}</span>
+                <span dir="ltr" className="inline-block font-mono">{settings.phone}</span>
               </div>
               <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
                 <MessageCircle className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -414,22 +414,24 @@ export const StorefrontHome: React.FC = () => {
                   rel="noopener noreferrer"
                   className="hover:underline"
                 >
-                  واتساب المباشر: {settings.whatsapp}
+                  واتساب المباشر: <span dir="ltr" className="inline-block font-mono">{settings.whatsapp}</span>
                 </a>
               </div>
               <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
                 <Mail className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
-                <span>{settings.email}</span>
+                <span dir="ltr" className="inline-block font-mono">{settings.email}</span>
               </div>
             </div>
           </div>
 
           <div className="pt-8 mt-8 border-t border-zinc-200 dark:border-zinc-900 flex flex-col items-center justify-center text-center text-zinc-500 dark:text-zinc-400 text-xs gap-1.5">
             <p className="font-bold text-zinc-700 dark:text-zinc-200">
-              {settings.footerCopyright || `كافة الحقوق محفوظة لـ ${settings.storeNameAr || 'عالم الباشا'} © ${new Date().getFullYear()}`}
+              {(settings.footerCopyright
+                ? settings.footerCopyright.replace(/2026|٢٠٢٦/g, '٢٠٢٧')
+                : `كافة الحقوق محفوظة لـ ${settings.storeNameAr || 'عالم الباشا'} © ٢٠٢٧`)}
             </p>
             <p className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-              {settings.sloganAr || 'تسوق فاخر وتوصيل سريع في عدن'}
+              يعمل بواسطة : <span dir="ltr" className="inline-block font-mono">oryx.business V. 10.1</span>
             </p>
           </div>
         </div>

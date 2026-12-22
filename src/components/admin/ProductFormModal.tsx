@@ -121,14 +121,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onProductSaved,
 }) => {
   const activeProduct = productToEdit || editingProduct || null;
-  const { stores, currentUser, showToast, activeCurrency, settings } = useApp();
+  const { stores, currentUser, showToast, settings } = useApp();
   const { can } = useAuth();
-  const currencySymbol =
-    activeCurrency === 'SAR'
-      ? 'ر.س'
-      : activeCurrency === 'USD'
-      ? '$'
-      : settings?.currency || 'ر.ي';
+  const currencySymbol = settings?.currency || 'ر.ي';
   const isStockOnlyMode = !!activeProduct && !can('products.edit') && can('products.stock');
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -869,7 +864,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <section className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4">
                 <h4 className="text-sm font-black text-white flex items-center gap-2 border-b border-zinc-800 pb-2.5">
                   <DollarSign className="w-4 h-4 text-pink-400" />
-                  <span>3. التسعير والمخزون ({currencySymbol})</span>
+                  <span>3. التسعير والمخزون ({currencySymbol} — عملة الحفظ الأساسية)</span>
                 </h4>
 
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">

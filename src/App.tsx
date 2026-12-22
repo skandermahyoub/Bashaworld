@@ -18,6 +18,7 @@ import { ProductDetailModal } from './components/storefront/ProductDetailModal';
 import { CartDrawer } from './components/storefront/CartDrawer';
 import { MobileBottomNav } from './components/common/MobileBottomNav';
 import { PromoPopupModal } from './components/storefront/PromoPopupModal';
+import { PasswordRecoveryModal } from './components/common/PasswordRecoveryModal';
 
 const ComparePage = lazy(() =>
   import('./components/storefront/ComparePage').then((m) => ({ default: m.ComparePage }))
@@ -404,7 +405,7 @@ const AppContent: React.FC = () => {
     <div
       className={`min-h-screen ${
         themeMode === 'light' ? 'bg-zinc-100 text-zinc-900 light' : 'bg-zinc-950 text-zinc-100 dark'
-      } flex flex-col font-sans selection:bg-pink-600 selection:text-white pb-20 md:pb-24 overflow-x-hidden transition-colors duration-300`}
+      } flex flex-col font-sans selection:bg-pink-600 selection:text-white pb-20 md:pb-24 overflow-x-clip transition-colors duration-300`}
     >
       {/* Minimal Sticky Header */}
       <Header />
@@ -413,7 +414,7 @@ const AppContent: React.FC = () => {
       <FloatingSideDock />
 
       {/* Main View Router */}
-      <main className="flex-1 flex flex-col">
+      <main className="flex-1 flex flex-col pt-16">
         <Suspense fallback={<RouteLoadingFallback />}>
           {mainView === 'storefront' && <StorefrontHome />}
           {mainView === 'track' && <OrderTrackingPage />}
@@ -441,6 +442,7 @@ const AppContent: React.FC = () => {
       <CartDrawer />
       <GlobalSearchModal />
       <PromoPopupModal />
+      <PasswordRecoveryModal />
       <ToastContainer />
     </div>
   );

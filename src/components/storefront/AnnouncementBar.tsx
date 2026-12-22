@@ -95,7 +95,7 @@ export const AnnouncementBar: React.FC = () => {
             className="flex items-center gap-1 hover:underline"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>واتساب: {settings.whatsapp || '777313313'}</span>
+            <span>واتساب: <span dir="ltr" className="inline-block font-mono">{settings.whatsapp || '777313313'}</span></span>
           </a>
         </div>
       </div>
