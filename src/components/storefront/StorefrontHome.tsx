@@ -67,8 +67,14 @@ export const StorefrontHome: React.FC = () => {
   }, [selectedStore, selectedCategory, searchQuery, refreshCounter]);
 
   const categories = useMemo(() => {
-    return StorageService.getCategories(selectedStore === 'all' ? undefined : selectedStore);
-  }, [selectedStore, refreshCounter]);
+    const storeAllActive = StorageService.getProducts({
+      storeId: selectedStore === 'all' ? undefined : selectedStore,
+    }).filter((p) => p.status === 'active');
+    const populatedIds = new Set(storeAllActive.map((p) => p.categoryId));
+    return StorageService.getCategories(selectedStore === 'all' ? undefined : selectedStore).filter(
+      (c) => populatedIds.has(c.id) || c.id === selectedCategory
+    );
+  }, [selectedStore, selectedCategory, refreshCounter]);
 
   const sortedProducts = useMemo(() => {
     const list = [...products];

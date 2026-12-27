@@ -28,6 +28,7 @@ import { ProductVariant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
+import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 
 export const ProductDetailModal: React.FC = () => {
   const {
@@ -229,11 +230,14 @@ export const ProductDetailModal: React.FC = () => {
                   alt={product.nameAr}
                   className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
                 />
-                {discountPercent > 0 && (
-                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-pink-600 text-white font-black text-xs shadow-lg">
-                    خصم {discountPercent}%
-                  </span>
-                )}
+                <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5 z-[1]">
+                  <ProductLogoWatermark size="lg" />
+                  {discountPercent > 0 && (
+                    <span className="px-2.5 py-1 rounded-lg bg-pink-600 text-white font-black text-xs shadow-lg">
+                      خصم {discountPercent}%
+                    </span>
+                  )}
+                </div>
                 <div className="absolute bottom-3 right-3 flex items-center gap-2">
                   <button
                     onClick={handleShare}

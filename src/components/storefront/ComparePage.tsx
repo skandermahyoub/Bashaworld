@@ -20,6 +20,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
+import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 
 export const ComparePage: React.FC = () => {
   const {
@@ -115,6 +116,7 @@ export const ComparePage: React.FC = () => {
                           onClick={() => setSelectedProductForModal(p)}
                           className="w-full h-full object-cover cursor-pointer hover:scale-105 transition duration-300"
                         />
+                        <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
                         <button
                           onClick={() => toggleCompare(p.id)}
                           title="إزالة من المقارنة"

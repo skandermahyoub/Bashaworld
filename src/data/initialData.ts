@@ -114,28 +114,28 @@ export const INITIAL_STORES: Store[] = [
 
 export const INITIAL_CATEGORIES: Category[] = [
   // Shisha
-  { id: 'cat-sh-1', storeId: 'shisha', nameAr: 'شيش كريستال فاخرة', nameEn: 'Crystal Hookahs', slug: 'crystal-hookahs', order: 1 },
-  { id: 'cat-sh-2', storeId: 'shisha', nameAr: 'رؤوس وخزفيات حرارية', nameEn: 'Bowls & Heads', slug: 'bowls', order: 2 },
-  { id: 'cat-sh-3', storeId: 'shisha', nameAr: 'فحم طبيعي ومواقد', nameEn: 'Charcoal & Burners', slug: 'charcoal', order: 3 },
-  { id: 'cat-sh-4', storeId: 'shisha', nameAr: 'ملاقط وخراطيم طبية', nameEn: 'Hoses & Tongs', slug: 'accessories', order: 4 },
+  { id: 'cat-sh-1', storeId: 'shisha', nameAr: 'شيش وأرجيلات فاخرة', nameEn: 'Luxury Hookahs', slug: 'crystal-hookahs', order: 1 },
+  { id: 'cat-sh-2', storeId: 'shisha', nameAr: 'رؤوس ومدواخ ومستلزمات', nameEn: 'Bowls & Medwakh', slug: 'bowls', order: 2 },
+  { id: 'cat-sh-3', storeId: 'shisha', nameAr: 'فحم ومعسلات وقصدير', nameEn: 'Charcoal & Molasses', slug: 'charcoal', order: 3 },
+  { id: 'cat-sh-4', storeId: 'shisha', nameAr: 'ملاقط وخراطيم وإكسسوارات', nameEn: 'Hoses & Accessories', slug: 'accessories', order: 4 },
 
   // Vape
-  { id: 'cat-vp-1', storeId: 'vape', nameAr: 'أجهزة البود سيستم', nameEn: 'Pod Systems', slug: 'pod-systems', order: 1 },
-  { id: 'cat-vp-2', storeId: 'vape', nameAr: 'نكهات سالت نيكوتين', nameEn: 'Salt Nicotine Liquids', slug: 'salt-nic', order: 2 },
-  { id: 'cat-vp-3', storeId: 'vape', nameAr: 'كويلات وتانكات مقاومة', nameEn: 'Coils & Tanks', slug: 'coils-tanks', order: 3 },
+  { id: 'cat-vp-1', storeId: 'vape', nameAr: 'أجهزة البود والسحبات', nameEn: 'Pods & Disposables', slug: 'pod-systems', order: 1 },
+  { id: 'cat-vp-2', storeId: 'vape', nameAr: 'نكهات الفيب والسالت', nameEn: 'Vape & Salt Liquids', slug: 'salt-nic', order: 2 },
+  { id: 'cat-vp-3', storeId: 'vape', nameAr: 'كويلات وزجاجات وتانكات', nameEn: 'Coils & Glass Tanks', slug: 'coils-tanks', order: 3 },
   { id: 'cat-vp-4', storeId: 'vape', nameAr: 'أجهزة المود والبطاريات', nameEn: 'Mod Devices', slug: 'mods', order: 4 },
 
   // Perfume
   { id: 'cat-pf-1', storeId: 'perfume', nameAr: 'دهن عود معتق ونادر', nameEn: 'Aged Dehn Al Oud', slug: 'dehn-oud', order: 1 },
-  { id: 'cat-pf-2', storeId: 'perfume', nameAr: 'عطور باريسية شرقية', nameEn: 'Luxury Sprays', slug: 'sprays', order: 2 },
+  { id: 'cat-pf-2', storeId: 'perfume', nameAr: 'عطور فاخرة وشرقية', nameEn: 'Luxury Perfumes', slug: 'sprays', order: 2 },
   { id: 'cat-pf-3', storeId: 'perfume', nameAr: 'مباخر وبخور مروكي', nameEn: 'Incense & Burners', slug: 'incense', order: 3 },
-  { id: 'cat-pf-4', storeId: 'perfume', nameAr: 'مسك وزيوت ملكية', nameEn: 'Musk & Royal Attar', slug: 'musk', order: 4 },
+  { id: 'cat-pf-4', storeId: 'perfume', nameAr: 'مسك وزيوت ومعطرات', nameEn: 'Musk & Oils', slug: 'musk', order: 4 },
 
   // Boutique
-  { id: 'cat-bq-1', storeId: 'boutique', nameAr: 'باقات ورد طبيعي وتنسيق زهور', nameEn: 'Natural Floral Bouquets', slug: 'floral-bouquets', order: 1 },
-  { id: 'cat-bq-2', storeId: 'boutique', nameAr: 'صناديق ورد وبوكسات هدايا', nameEn: 'Rose Boxes & Gifts', slug: 'rose-boxes', order: 2 },
-  { id: 'cat-bq-3', storeId: 'boutique', nameAr: 'تحف فخمة ومقتنيات نادرة', nameEn: 'Luxury Decor & Antiques', slug: 'decor', order: 3 },
-  { id: 'cat-bq-4', storeId: 'boutique', nameAr: 'إكسسوارات وهدايا خاصة', nameEn: 'Special Gifts & Accessories', slug: 'accessories', order: 4 },
+  { id: 'cat-bq-1', storeId: 'boutique', nameAr: 'ورود وديكور ومزهريات', nameEn: 'Flowers & Vases', slug: 'floral-bouquets', order: 1 },
+  { id: 'cat-bq-2', storeId: 'boutique', nameAr: 'هدايا وبوكسات ودباديب', nameEn: 'Gifts & Teddy Bears', slug: 'rose-boxes', order: 2 },
+  { id: 'cat-bq-3', storeId: 'boutique', nameAr: 'تحف وأكواب ومجسمات', nameEn: 'Decor, Mugs & Figurines', slug: 'decor', order: 3 },
+  { id: 'cat-bq-4', storeId: 'boutique', nameAr: 'إكسسوارات وإلكترونيات بوتيك', nameEn: 'Boutique Accessories', slug: 'accessories', order: 4 },
 
   // Pets
   { id: 'cat-pt-1', storeId: 'pets', nameAr: 'تغذية قطط وكلاب بريميوم', nameEn: 'Dry & Wet Nutrition', slug: 'nutrition', order: 1 },

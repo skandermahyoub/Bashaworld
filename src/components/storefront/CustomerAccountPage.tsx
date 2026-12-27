@@ -30,6 +30,7 @@ import { Order } from '../../types';
 import { getOrderStatusLabel, getOrderStatusBadgeClass } from '../../utils/orderStatus';
 import { ROLE_DEFINITIONS } from '../../types/auth';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
+import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 
 export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist' }> = ({
   initialTab = 'account',
@@ -191,6 +192,7 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                     className="relative aspect-square bg-zinc-100 dark:bg-zinc-950 cursor-pointer"
                   >
                     <img src={p.mainImage} alt={p.nameAr} className="w-full h-full object-cover" />
+                    <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
                     <button
                       onClick={(e) => {
                         e.stopPropagation();

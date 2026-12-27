@@ -43,6 +43,7 @@ import { MagazineArticle, Product, StoreId } from '../../types';
 import { ProductCard } from './ProductCard';
 import { getStoreTheme } from '../../utils/storeThemes';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
+import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 
 const getDeptIcon = (id: StoreId, className = 'w-5 h-5') => {
   const t = getStoreTheme(id);
@@ -123,9 +124,11 @@ export const DepartmentCarouselsSection: React.FC = () => {
 
       <div className="space-y-7">
         {activeStores.map((store) => {
+          const storeProducts = products.filter((p) => p.storeId === store.id);
           const storeCats = categories
             .filter((c) => c.storeId === store.id)
-            .sort((a, b) => a.order - b.order);
+            .sort((a, b) => a.order - b.order)
+            .filter((c) => storeProducts.some((p) => p.categoryId === c.id));
 
           if (storeCats.length === 0) return null;
           const deptTheme = getStoreTheme(store.id);
@@ -164,7 +167,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                   }}
                   className={`px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 ${deptTheme.hoverSolidBtn} text-[11px] font-extrabold flex items-center gap-1 transition shrink-0`}
                 >
-                  <span>عرض الكل</span>
+                  <span>عرض الكل ({storeProducts.length})</span>
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -172,10 +175,11 @@ export const DepartmentCarouselsSection: React.FC = () => {
               {/* Horizontal Scrollable Category Carousel */}
               <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
                 {storeCats.map((cat) => {
-                  const catProducts = products.filter(
-                    (p) => p.storeId === store.id && p.categoryId === cat.id
+                  const catProducts = storeProducts.filter((p) => p.categoryId === cat.id);
+                  const realPhotoProduct = catProducts.find(
+                    (p) => p.mainImage && !p.mainImage.startsWith('/assets/images/store_')
                   );
-                  const previewImg = catProducts[0]?.mainImage || store.coverImage;
+                  const previewImg = realPhotoProduct?.mainImage || catProducts[0]?.mainImage || store.coverImage;
 
                   return (
                     <button
@@ -194,6 +198,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                           className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                        <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
                         <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-lg text-[10px] font-black shadow ${deptTheme.badgeSolid}`}>
                           {catProducts.length} منتج
                         </span>
@@ -362,25 +367,36 @@ export const PopularProductsSection: React.FC<{ onBrowseAll: () => void }> = ({ 
   }, [refreshCounter]);
 
   const tabProducts = useMemo(() => {
+    const pricedActive = allProducts.filter((p) => p.sellingPrice > 0);
+    const pool = pricedActive.length > 0 ? pricedActive : allProducts;
+
     if (activeTab === 'bestseller') {
-      const list = allProducts.filter((p) => p.bestseller);
-      return (list.length > 0 ? list : allProducts).slice(0, 8);
+      const list = pool.filter((p) => p.bestseller);
+      return (list.length > 0 ? list : pool).slice(0, 8);
     }
     if (activeTab === 'most_requested') {
-      return [...allProducts]
+      return [...pool]
         .sort((a, b) => {
-          const scoreA = (demandScoreMap.get(a.id) || 0) * 10 + (a.featured ? 5 : 0) + (a.reviewsCount || 0);
-          const scoreB = (demandScoreMap.get(b.id) || 0) * 10 + (b.featured ? 5 : 0) + (b.reviewsCount || 0);
+          const scoreA =
+            (demandScoreMap.get(a.id) || 0) * 10 +
+            (a.featured ? 5 : 0) +
+            (a.stock > 0 ? 3 : 0) +
+            (a.reviewsCount || 0);
+          const scoreB =
+            (demandScoreMap.get(b.id) || 0) * 10 +
+            (b.featured ? 5 : 0) +
+            (b.stock > 0 ? 3 : 0) +
+            (b.reviewsCount || 0);
           return scoreB - scoreA;
         })
         .slice(0, 8);
     }
     if (activeTab === 'offers') {
-      const discounted = allProducts.filter((p) => p.sellingPrice > 0 && p.comparePrice && p.comparePrice > p.sellingPrice);
-      return (discounted.length > 0 ? discounted : allProducts.filter((p) => p.sellingPrice > 0)).slice(0, 8);
+      const discounted = pool.filter((p) => p.comparePrice && p.comparePrice > p.sellingPrice);
+      return (discounted.length > 0 ? discounted : pool).slice(0, 8);
     }
-    const newest = allProducts.filter((p) => p.isNew);
-    return (newest.length > 0 ? newest : allProducts).slice(0, 8);
+    const newest = pool.filter((p) => p.isNew);
+    return (newest.length > 0 ? newest : pool).slice(0, 8);
   }, [activeTab, allProducts, demandScoreMap]);
 
   const tabs: Array<{ id: typeof activeTab; label: string }> = [
@@ -750,7 +766,7 @@ export const MagazineSection: React.FC = () => {
           {articles.map((article) => {
             const dept = stores.find((s) => s.id === article.storeId);
             const artTheme = getStoreTheme(article.storeId);
-            const linkedCount = (article.relatedProductIds || []).length;
+            const linkedCount = getLinkedProducts(article).length;
 
             return (
               <article
