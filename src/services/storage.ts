@@ -56,8 +56,16 @@ import {
   INITIAL_POLLS,
   INITIAL_ARTICLES,
 } from '../data/initialData';
+import { REAL_PRODUCTS_CATALOG } from '../data/realProductsCatalog';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { UserRole } from '../types/auth';
+
+export const LEGACY_DEMO_PRODUCT_IDS: string[] = [
+  'prod-sh-1', 'prod-sh-2', 'prod-sh-3', 'prod-sh-4', 'prod-sh-5',
+  'prod-vp-1', 'prod-vp-2', 'prod-vp-3', 'prod-vp-4', 'prod-vp-5',
+  'prod-pf-1', 'prod-pf-2', 'prod-pf-3', 'prod-pf-4', 'prod-pf-5',
+  'prod-bq-1', 'prod-bq-2', 'prod-bq-3', 'prod-bq-4', 'prod-bq-5',
+];
 
 const KEYS = {
   STORES: 'albasha_stores_v1',
@@ -346,15 +354,24 @@ async function checkSupabaseResult<T>(
 async function cloudFetchDataList<T>(table: string, limitCount = 250): Promise<{ ok: boolean; items: T[] }> {
   if (!supabase || !isSupabaseConfigured) return { ok: false, items: [] };
   try {
-    const { data, error } = await supabase.from(table).select('data').limit(limitCount);
-    if (error) {
-      console.warn(`Supabase fetch warning (${table}):`, error.message);
-      return { ok: false, items: [] };
+    const pageSize = Math.min(limitCount, 500);
+    const items: T[] = [];
+    let from = 0;
+
+    while (from < limitCount) {
+      const to = Math.min(from + pageSize - 1, limitCount - 1);
+      const { data, error } = await supabase.from(table).select('data').range(from, to);
+      if (error) {
+        console.warn(`Supabase fetch warning (${table}):`, error.message);
+        return { ok: false, items: [] };
+      }
+      const batch = (data || []).map((r: { data: T }) => r.data).filter(Boolean);
+      items.push(...batch);
+      if (batch.length < pageSize) break;
+      from += pageSize;
     }
-    return {
-      ok: true,
-      items: (data || []).map((r: { data: T }) => r.data).filter(Boolean),
-    };
+
+    return { ok: true, items };
   } catch (e) {
     console.warn(`Supabase fetch error (${table}):`, e);
     return { ok: false, items: [] };
@@ -547,9 +564,9 @@ export class StorageService {
         console.warn('Stores cloud sync notice:', e);
       }
 
-      // 2. Public Products Catalog
+      // 2. Public Products Catalog (supports large catalogs up to 2,000 items)
       try {
-        const prodsRes = await cloudFetchDataList<Product>('products', 250);
+        const prodsRes = await cloudFetchDataList<Product>('products', 2000);
         if (prodsRes.ok) {
           const pendingProdIds = getPendingIdsForTable('products');
           const pendingProdDeletes = getPendingDeletesForTable('products');
@@ -925,7 +942,8 @@ export class StorageService {
     const canReadInvoices = realRole === 'owner' || realRole === 'admin' || realRole === 'cashier';
 
     const reloadTable = async (table: string, key: string, cb?: () => void) => {
-      const res = await cloudFetchDataList<any>(table, 250);
+      const fetchLimit = table === 'products' ? 2000 : 250;
+      const res = await cloudFetchDataList<any>(table, fetchLimit);
       if (res.ok) {
         const currentLocal = getJSON<any[]>(key, []);
         setJSON(
@@ -1760,6 +1778,107 @@ export class StorageService {
     }
 
     return { added, updated };
+  }
+
+  /**
+   * One-click publisher for the pre-cleaned 374 real products catalog:
+   * removes the 20 legacy demo items (shisha/vape/perfume/boutique) while keeping
+   * Pets and custom items intact, and upserts all 374 products straight to Supabase.
+   */
+  static async publishPreparedCatalogToCloud(
+    actorName = 'المالك',
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ ok: boolean; count: number; removedDemo: number; error?: string }> {
+    const total = REAL_PRODUCTS_CATALOG.length;
+    const nowIso = new Date().toISOString();
+    const demoSet = new Set(LEGACY_DEMO_PRODUCT_IDS);
+
+    const preparedDocs: Product[] = REAL_PRODUCTS_CATALOG.map((p) => ({
+      ...p,
+      updatedAt: nowIso,
+    }));
+
+    const cloudRows = preparedDocs.map((p) => ({
+      id: p.id,
+      store_id: p.storeId,
+      status: p.status || 'active',
+      stock: p.stock ?? 0,
+      data: sanitizeForCloud(p),
+      updated_at: nowIso,
+    }));
+
+    if (supabase && isSupabaseConfigured) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session?.user) {
+          return {
+            ok: false,
+            count: 0,
+            removedDemo: 0,
+            error: 'يرجى تسجيل الدخول بحساب المالك أو المدير أولاً لحفظ المنتجات في قاعدة البيانات.',
+          };
+        }
+
+        // 1. Delete legacy 20 demo items cleanly
+        const delRes = await supabase
+          .from('products')
+          .delete()
+          .in('id', LEGACY_DEMO_PRODUCT_IDS);
+        if (delRes.error) {
+          return {
+            ok: false,
+            count: 0,
+            removedDemo: 0,
+            error: `تعذر حذف المنتجات التجريبية القديمة: ${delRes.error.message}`,
+          };
+        }
+
+        // 2. Upsert all 374 real products in chunks of 50 with progress reporting
+        const chunkSize = 50;
+        for (let i = 0; i < cloudRows.length; i += chunkSize) {
+          const chunk = cloudRows.slice(i, i + chunkSize);
+          const upRes = await supabase.from('products').upsert(chunk);
+          if (upRes.error) {
+            return {
+              ok: false,
+              count: i,
+              removedDemo: LEGACY_DEMO_PRODUCT_IDS.length,
+              error: `حدث خطأ أثناء رفع الدفعة ${Math.floor(i / chunkSize) + 1}: ${upRes.error.message}`,
+            };
+          }
+          if (onProgress) {
+            onProgress(Math.min(i + chunk.length, total), total);
+          }
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          count: 0,
+          removedDemo: 0,
+          error: err instanceof Error ? err.message : 'تعذر الاتصال بقاعدة البيانات حالياً.',
+        };
+      }
+    } else if (onProgress) {
+      onProgress(total, total);
+    }
+
+    // 3. Update local cache cleanly (remove 20 old demo items, keep Pets & custom items, upsert 374)
+    const current = this.getProducts();
+    const removedDemo = current.filter((p) => demoSet.has(p.id)).length;
+    const preparedIdSet = new Set(preparedDocs.map((p) => p.id));
+    const preserved = current.filter((p) => !demoSet.has(p.id) && !preparedIdSet.has(p.id));
+    setJSON(KEYS.PRODUCTS, [...preparedDocs, ...preserved]);
+
+    this.logAudit(
+      actorName,
+      'Admin',
+      'نشر الكتالوج الحقيقي المجهّز',
+      `تم رفع ${total} منتج حقيقي وحذف ${removedDemo} منتج تجريبي`,
+      '',
+      `${total} منتج`
+    );
+
+    return { ok: true, count: total, removedDemo };
   }
 
   static duplicateProduct(productId: string, actorName = 'المدير'): Product | null {

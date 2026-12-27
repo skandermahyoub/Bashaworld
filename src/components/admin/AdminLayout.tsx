@@ -61,6 +61,7 @@ import {
 } from 'lucide-react';
 import { ProductFormModal } from './ProductFormModal';
 import { ProductImportModal } from './ProductImportModal';
+import { BulkImageZipModal } from './BulkImageZipModal';
 import { HeroSlidesTab } from './tabs/HeroSlidesTab';
 import { WalletsTab } from './tabs/WalletsTab';
 import { ShippingTab } from './tabs/ShippingTab';
@@ -83,7 +84,8 @@ import { AdminGuideTab } from './tabs/AdminGuideTab';
 import { useApp, AdminTab } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { Permission, ROLE_DEFINITIONS } from '../../types/auth';
-import { StorageService } from '../../services/storage';
+import { StorageService, LEGACY_DEMO_PRODUCT_IDS } from '../../services/storage';
+import { REAL_PRODUCTS_CATALOG } from '../../data/realProductsCatalog';
 import { resolveReceiptViewUrl } from '../../services/mediaService';
 import { exportWorkbookToXlsx } from '../../utils/excelExport';
 import { getOrderStatusLabel, getPaymentMethodLabel } from '../../utils/orderStatus';
@@ -147,8 +149,147 @@ export const AdminLayout: React.FC = () => {
     }
   };
 
+  const [isPublishingPreparedCatalog, setIsPublishingPreparedCatalog] = useState<boolean>(false);
+  const [catalogPublishProgress, setCatalogPublishProgress] = useState<{ done: number; total: number } | null>(null);
+
   // Load live data from StorageService
+  const allProductsUnfiltered = useMemo(() => StorageService.getProducts(), [refreshCounter]);
   const products = useMemo(() => StorageService.getProducts({ storeId: selectedAdminStore === 'all' ? undefined : selectedAdminStore }), [selectedAdminStore, refreshCounter]);
+
+  const preparedCatalogStatus = useMemo(() => {
+    const existingIds = new Set(allProductsUnfiltered.map((p) => p.id));
+    const missingPrepared = REAL_PRODUCTS_CATALOG.filter((p) => !existingIds.has(p.id)).length;
+    const remainingDemo = LEGACY_DEMO_PRODUCT_IDS.filter((id) => existingIds.has(id)).length;
+    return {
+      totalPrepared: REAL_PRODUCTS_CATALOG.length,
+      missingPrepared,
+      remainingDemo,
+      needsSync: missingPrepared > 0 || remainingDemo > 0,
+    };
+  }, [allProductsUnfiltered]);
+
+  const handlePublishPreparedCatalog = async () => {
+    if (isPublishingPreparedCatalog) return;
+    setIsPublishingPreparedCatalog(true);
+    setCatalogPublishProgress({ done: 0, total: REAL_PRODUCTS_CATALOG.length });
+    try {
+      const actorName = userProfile?.displayName || currentUser.name || 'المالك';
+      const res = await StorageService.publishPreparedCatalogToCloud(actorName, (done, total) => {
+        setCatalogPublishProgress({ done, total });
+      });
+      if (res.ok) {
+        refreshData();
+        showToast({
+          type: 'success',
+          title: `تم نشر جميع الـ ${res.count} منتجاً في موقعك بنجاح!`,
+          message: 'تم حذف المنتجات التجريبية القديمة وتفعيل جميع المنتجات الحقيقية الآن.',
+        });
+      } else {
+        showToast({
+          type: 'error',
+          title: 'تعذر إتمام رفع المنتجات',
+          message: res.error || 'تأكد من اتصالك بالإنترنت وتسجيل الدخول بحساب المالك ثم أعد المحاولة.',
+        });
+      }
+    } finally {
+      setIsPublishingPreparedCatalog(false);
+      setCatalogPublishProgress(null);
+    }
+  };
+
+  const productsNeedingPhotosCount = useMemo(
+    () =>
+      allProductsUnfiltered.filter(
+        (p) => p.status === 'active' && (!p.mainImage || p.mainImage.startsWith('/assets/images/store_'))
+      ).length,
+    [allProductsUnfiltered]
+  );
+
+  const renderPreparedCatalogBanner = () => {
+    if (!can('products.create')) return null;
+
+    if (preparedCatalogStatus.needsSync) {
+      const pct = catalogPublishProgress
+        ? Math.round((catalogPublishProgress.done / Math.max(1, catalogPublishProgress.total)) * 100)
+        : 0;
+      return (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-emerald-950/80 via-zinc-900 to-zinc-900 border border-emerald-500/40 shadow-lg space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm sm:text-base font-black text-white">
+                  الكتالوج الحقيقي جاهز للنشر ({preparedCatalogStatus.totalPrepared} منتجاً منظفاً ومصنفاً)
+                </h3>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  اضغط الزر التالي مرة واحدة فقط لحذف المنتجات التجريبية القديمة ({preparedCatalogStatus.remainingDemo}) ورفع جميع الـ {preparedCatalogStatus.totalPrepared} منتجاً حقيقياً مباشرة إلى قاعدة بيانات موقعك دون أي خطوات تقنية.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={handlePublishPreparedCatalog}
+              disabled={isPublishingPreparedCatalog}
+              className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition shrink-0"
+            >
+              <Upload className="w-4 h-4" />
+              <span>
+                {isPublishingPreparedCatalog
+                  ? `جاري الرفع (${catalogPublishProgress?.done || 0} / ${preparedCatalogStatus.totalPrepared})...`
+                  : `رفع الـ ${preparedCatalogStatus.totalPrepared} منتجاً للموقع الآن`}
+              </span>
+            </button>
+          </div>
+
+          {isPublishingPreparedCatalog && catalogPublishProgress && (
+            <div className="space-y-1.5">
+              <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <p className="text-[11px] font-bold text-emerald-400">
+                جاري حفظ المنتجات في قاعدة بيانات المتجر... ({pct}%) — يرجى عدم إغلاق الصفحة لثوانٍ.
+              </p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (productsNeedingPhotosCount > 20) {
+      return (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-indigo-950/70 via-zinc-900 to-zinc-900 border border-indigo-500/40 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+              <ImageIcon className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm sm:text-base font-black text-white">
+                رفع صور المنتجات تلقائياً من ملفات ZIP
+              </h3>
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                لديك {productsNeedingPhotosCount} منتجاً بانتظار صوره الحقيقية — اختر ملفات الصور المرقمة (ZIP) وسيربطها النظام بكل منتج ويضغطها ويرفعها تلقائياً.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setIsBulkImageZipModalOpen(true)}
+            className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition shrink-0"
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span>رفع صور المنتجات (ZIP)</span>
+          </button>
+        </div>
+      );
+    }
+
+    return null;
+  };
   const orders = useMemo(() => StorageService.getOrders(), [refreshCounter]);
   const invoices = useMemo(() => StorageService.getInvoices({ storeId: selectedAdminStore === 'all' ? undefined : selectedAdminStore }), [selectedAdminStore, refreshCounter]);
   const customers = useMemo(() => StorageService.getCustomers(), [refreshCounter]);
@@ -211,6 +352,7 @@ export const AdminLayout: React.FC = () => {
   // Product Modal state
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [isImportProductsModalOpen, setIsImportProductsModalOpen] = useState(false);
+  const [isBulkImageZipModalOpen, setIsBulkImageZipModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // New Purchase Order Modal state
@@ -669,6 +811,7 @@ export const AdminLayout: React.FC = () => {
           {/* 1. COMMAND CENTER DASHBOARD */}
           {adminTab === 'command_center' && (
             <div className="space-y-6">
+              {renderPreparedCatalogBanner()}
               {/* Header */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
@@ -1078,6 +1221,7 @@ export const AdminLayout: React.FC = () => {
           {/* 3. PRODUCTS & PRICING */}
           {adminTab === 'products' && (
             <div className="space-y-6">
+              {renderPreparedCatalogBanner()}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black text-white">إدارة المنتجات والتسعير الموحد</h1>
@@ -1120,6 +1264,15 @@ export const AdminLayout: React.FC = () => {
                     >
                       <Upload className="w-4 h-4" />
                       <span>استيراد Excel / CSV</span>
+                    </button>
+                  )}
+                  {can('products.create') && (
+                    <button
+                      onClick={() => setIsBulkImageZipModalOpen(true)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/40 text-indigo-300 font-bold text-xs transition"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                      <span>رفع صور (ZIP)</span>
                     </button>
                   )}
                   {can('products.create') && (
@@ -1685,6 +1838,21 @@ export const AdminLayout: React.FC = () => {
             type: 'success',
             title: 'تم استيراد المنتجات وحفظها بنجاح',
             message: `جديد: ${added} · محدّث: ${updated}${skipped > 0 ? ` · متخطى: ${skipped}` : ''}`,
+          });
+        }}
+      />
+
+      {/* Bulk ZIP Product Photos Upload Modal */}
+      <BulkImageZipModal
+        isOpen={isBulkImageZipModalOpen}
+        onClose={() => setIsBulkImageZipModalOpen(false)}
+        actorName={userProfile?.displayName || currentUser.name}
+        onSuccess={({ updatedProducts, uploadedImages }) => {
+          refreshData();
+          showToast({
+            type: 'success',
+            title: `تم تحديث صور ${updatedProducts} منتجاً بنجاح!`,
+            message: `تم ضغط ورفع ${uploadedImages} صورة وربطها بمنتجاتها تلقائياً.`,
           });
         }}
       />

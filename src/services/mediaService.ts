@@ -28,12 +28,14 @@ async function compressFileToBlobAndDataUrl(
   quality = 0.78
 ): Promise<{ blob: Blob; dataUrl: string; sizeBytes: number }> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة'));
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('الملف المختار ليس صورة صالحة'));
-      img.onload = () => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('الملف المختار ليس صورة صالحة'));
+    };
+    img.onload = () => {
+      try {
         let w = img.naturalWidth || img.width;
         let h = img.naturalHeight || img.height;
         if (w > maxDim || h > maxDim) {
@@ -47,12 +49,14 @@ async function compressFileToBlobAndDataUrl(
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
           reject(new Error('تعذر تهيئة معالج الصور'));
           return;
         }
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(objectUrl);
 
         const mime = 'image/webp';
         let currentQuality = quality;
@@ -72,6 +76,8 @@ async function compressFileToBlobAndDataUrl(
 
         canvas.toBlob(
           (blob) => {
+            canvas.width = 0;
+            canvas.height = 0;
             if (!blob) {
               reject(new Error('تعذر تحويل الصورة المضغوطة'));
               return;
@@ -85,10 +91,12 @@ async function compressFileToBlobAndDataUrl(
           dataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg',
           currentQuality
         );
-      };
-      img.src = ev.target?.result as string;
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err instanceof Error ? err : new Error('تعذر ضغط الصورة'));
+      }
     };
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   });
 }
 
