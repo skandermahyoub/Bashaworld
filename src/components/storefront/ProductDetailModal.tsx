@@ -29,6 +29,8 @@ import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
+import { ProductImage } from '../common/MissingProductImage';
+import { isMissingProductPhoto } from '../../utils/productImage';
 
 export const ProductDetailModal: React.FC = () => {
   const {
@@ -225,13 +227,15 @@ export const ProductDetailModal: React.FC = () => {
             {/* Gallery Column */}
             <div className="space-y-4">
               <div className="relative aspect-square rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
-                <img
+                <ProductImage
                   src={selectedImage || product.mainImage}
                   alt={product.nameAr}
+                  storeId={product.storeId}
+                  size="lg"
                   className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
                 />
                 <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5 z-[1]">
-                  <ProductLogoWatermark size="lg" />
+                  {!isMissingProductPhoto(selectedImage || product.mainImage) && <ProductLogoWatermark size="lg" />}
                   {discountPercent > 0 && (
                     <span className="px-2.5 py-1 rounded-lg bg-pink-600 text-white font-black text-xs shadow-lg">
                       خصم {discountPercent}%
@@ -625,11 +629,15 @@ export const ProductDetailModal: React.FC = () => {
                     onClick={() => setSelectedProductForModal(rel)}
                     className="p-2.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 flex items-center gap-3 cursor-pointer transition group"
                   >
-                    <img
-                      src={rel.mainImage}
-                      alt={rel.nameAr}
-                      className="w-12 h-12 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-950 shrink-0"
-                    />
+                    <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-950 shrink-0">
+                      <ProductImage
+                        src={rel.mainImage}
+                        alt={rel.nameAr}
+                        storeId={rel.storeId}
+                        size="sm"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
                     <div className="truncate">
                       <p className="text-xs font-bold text-zinc-900 dark:text-zinc-200 group-hover:text-pink-600 dark:group-hover:text-pink-400 truncate">
                         {rel.nameAr}

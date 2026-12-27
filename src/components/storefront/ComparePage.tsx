@@ -21,6 +21,8 @@ import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
+import { ProductImage } from '../common/MissingProductImage';
+import { isMissingProductPhoto } from '../../utils/productImage';
 
 export const ComparePage: React.FC = () => {
   const {
@@ -110,13 +112,17 @@ export const ComparePage: React.FC = () => {
                   <th key={p.id} className="p-4 w-60 align-top border-r border-zinc-200 dark:border-zinc-800">
                     <div className="space-y-3">
                       <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
-                        <img
+                        <ProductImage
                           src={p.mainImage}
                           alt={p.nameAr}
+                          storeId={p.storeId}
+                          size="md"
                           onClick={() => setSelectedProductForModal(p)}
                           className="w-full h-full object-cover cursor-pointer hover:scale-105 transition duration-300"
                         />
-                        <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
+                        {!isMissingProductPhoto(p.mainImage) && (
+                          <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
+                        )}
                         <button
                           onClick={() => toggleCompare(p.id)}
                           title="إزالة من المقارنة"

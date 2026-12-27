@@ -31,6 +31,8 @@ import { getOrderStatusLabel, getOrderStatusBadgeClass } from '../../utils/order
 import { ROLE_DEFINITIONS } from '../../types/auth';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
+import { ProductImage } from '../common/MissingProductImage';
+import { isMissingProductPhoto } from '../../utils/productImage';
 
 export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist' }> = ({
   initialTab = 'account',
@@ -191,8 +193,16 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                     onClick={() => setSelectedProductForModal(p)}
                     className="relative aspect-square bg-zinc-100 dark:bg-zinc-950 cursor-pointer"
                   >
-                    <img src={p.mainImage} alt={p.nameAr} className="w-full h-full object-cover" />
-                    <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
+                    <ProductImage
+                      src={p.mainImage}
+                      alt={p.nameAr}
+                      storeId={p.storeId}
+                      size="md"
+                      className="w-full h-full object-cover"
+                    />
+                    {!isMissingProductPhoto(p.mainImage) && (
+                      <ProductLogoWatermark size="sm" className="absolute top-2 right-2 z-[1]" />
+                    )}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();

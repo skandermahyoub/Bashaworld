@@ -33,6 +33,7 @@ import { useApp } from '../../context/AppContext';
 import { StorageService, generateUniqueId } from '../../services/storage';
 import { uploadMediaFile } from '../../services/mediaService';
 import { Order, CustomerLocation } from '../../types';
+import { ProductImage } from '../common/MissingProductImage';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -770,11 +771,15 @@ ${order.customerNotes ? `ملاحظات: ${order.customerNotes}` : ''}`;
                         key={`${item.product.id}-${item.variant?.id || 'base'}-${idx}`}
                         className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800 flex items-center gap-3"
                       >
-                        <img
-                          src={item.product.mainImage}
-                          alt={item.product.nameAr}
-                          className="w-14 h-14 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-950 shrink-0"
-                        />
+                        <div className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-950 shrink-0">
+                          <ProductImage
+                            src={item.product.mainImage}
+                            alt={item.product.nameAr}
+                            storeId={item.product.storeId}
+                            size="sm"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
                         <div className="flex-1 min-w-0">
                           <h4 className="text-xs font-bold text-zinc-900 dark:text-white truncate">{item.product.nameAr}</h4>
                           {item.variant && (

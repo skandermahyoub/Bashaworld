@@ -13,6 +13,8 @@ import { StorageService } from '../../services/storage';
 import { getStoreTheme } from '../../utils/storeThemes';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
+import { ProductImage } from '../common/MissingProductImage';
+import { isMissingProductPhoto } from '../../utils/productImage';
 
 interface ProductCardProps {
   product: Product;
@@ -62,15 +64,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         onClick={() => setSelectedProductForModal(product)}
         className="relative aspect-square overflow-hidden bg-zinc-100 dark:bg-zinc-950 cursor-pointer"
       >
-        <img
+        <ProductImage
           src={product.mainImage}
           alt={product.nameAr}
+          storeId={product.storeId}
+          size="md"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
         />
 
         {/* Top-Right Brand Logo Watermark + Status Badges */}
         <div className="absolute top-2 right-2 flex flex-col gap-1 items-end z-[1]">
-          <ProductLogoWatermark size="md" />
+          {!isMissingProductPhoto(product.mainImage) && <ProductLogoWatermark size="md" />}
           {discount > 0 && (
             <span className="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-black text-[10px] shadow">
               -{discount}%

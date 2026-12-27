@@ -44,6 +44,8 @@ import { ProductCard } from './ProductCard';
 import { getStoreTheme } from '../../utils/storeThemes';
 import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
+import { ProductImage } from '../common/MissingProductImage';
+import { isMissingProductPhoto } from '../../utils/productImage';
 
 const getDeptIcon = (id: StoreId, className = 'w-5 h-5') => {
   const t = getStoreTheme(id);
@@ -177,7 +179,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                 {storeCats.map((cat) => {
                   const catProducts = storeProducts.filter((p) => p.categoryId === cat.id);
                   const realPhotoProduct = catProducts.find(
-                    (p) => p.mainImage && !p.mainImage.startsWith('/assets/images/store_')
+                    (p) => !isMissingProductPhoto(p.mainImage)
                   );
                   const previewImg = realPhotoProduct?.mainImage || catProducts[0]?.mainImage || store.coverImage;
 
@@ -905,11 +907,15 @@ export const MagazineSection: React.FC = () => {
                             }}
                             className="flex items-center gap-3 cursor-pointer min-w-0"
                           >
-                            <img
-                              src={prod.mainImage}
-                              alt={prod.nameAr}
-                              className="w-14 h-14 rounded-xl object-cover shrink-0"
-                            />
+                            <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0">
+                              <ProductImage
+                                src={prod.mainImage}
+                                alt={prod.nameAr}
+                                storeId={prod.storeId}
+                                size="sm"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
                             <div className="min-w-0">
                               <h4 className="text-xs font-black text-zinc-900 dark:text-white truncate hover:text-pink-500">
                                 {prod.nameAr}

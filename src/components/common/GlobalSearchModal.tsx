@@ -9,6 +9,7 @@ import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
 import { isPriceOnRequest } from '../../utils/productPricing';
+import { ProductImage } from './MissingProductImage';
 
 export const GlobalSearchModal: React.FC = () => {
   const {
@@ -139,11 +140,15 @@ export const GlobalSearchModal: React.FC = () => {
                           className="p-2.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 hover:bg-pink-50/70 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/50 flex items-center justify-between cursor-pointer transition"
                         >
                           <div className="flex items-center gap-3">
-                            <img
-                              src={p.mainImage}
-                              alt={p.nameAr}
-                              className="w-11 h-11 rounded-xl object-cover bg-zinc-200 dark:bg-zinc-950"
-                            />
+                            <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-200 dark:bg-zinc-950 shrink-0">
+                              <ProductImage
+                                src={p.mainImage}
+                                alt={p.nameAr}
+                                storeId={p.storeId}
+                                size="sm"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
                             <div>
                               <p className="text-sm font-bold text-zinc-900 dark:text-white">{p.nameAr}</p>
                               <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
