@@ -47,17 +47,28 @@ export const ProductImportModal: React.FC<ProductImportModalProps> = ({
   onImported,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastFileRef = useRef<File | null>(null);
   const [summary, setSummary] = useState<ProductImportSummary | null>(null);
   const [fileName, setFileName] = useState('');
+  const [fileCurrency, setFileCurrency] = useState<'SAR' | 'YER' | 'USD'>('SAR');
+  const [allowBackorderOnZeroStock, setAllowBackorderOnZeroStock] = useState(true);
   const [updateExisting, setUpdateExisting] = useState(true);
   const [parsing, setParsing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'valid' | 'error'>('all');
+  const [isDragging, setIsDragging] = useState(false);
 
   if (!isOpen) return null;
 
+  const settings = StorageService.getSettings();
+  const sarRate = settings.exchangeRates?.SAR || 430;
+  const usdRate = settings.exchangeRates?.USD || 1630;
+  const getMultiplier = (curr: 'SAR' | 'YER' | 'USD') =>
+    curr === 'SAR' ? sarRate : curr === 'USD' ? usdRate : 1;
+
   const resetModal = () => {
+    lastFileRef.current = null;
     setSummary(null);
     setFileName('');
     setErrorMsg('');
@@ -65,30 +76,50 @@ export const ProductImportModal: React.FC<ProductImportModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleFileSelected = async (file: File | undefined) => {
+  const handleFileSelected = async (
+    file: File | undefined,
+    overrideCurrency?: 'SAR' | 'YER' | 'USD',
+    overrideBackorder?: boolean
+  ) => {
     if (!file) return;
     setErrorMsg('');
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls') && !lower.endsWith('.csv')) {
-      setErrorMsg('يرجى اختيار ملف بصيغة Excel (.xlsx / .xls) أو CSV (.csv) فقط.');
+    const lower = (file.name || '').trim().toLowerCase();
+    const mime = (file.type || '').toLowerCase();
+    const hasKnownExt = /\.(xlsx|xls|xlsm|xlsb|ods|csv|tsv|txt)$/.test(lower);
+    const hasKnownMime =
+      mime.includes('spreadsheet') ||
+      mime.includes('excel') ||
+      mime.includes('csv') ||
+      mime.includes('opendocument') ||
+      mime === '' ||
+      mime === 'application/octet-stream';
+
+    // Only reject clearly unrelated extensions (like images, videos, pdfs)
+    if (!hasKnownExt && !hasKnownMime && /\.(png|jpe?g|webp|gif|pdf|mp4|mp3|zip|rar|docx?)$/.test(lower)) {
+      setErrorMsg('يرجى اختيار ملف جداول بصيغة Excel (.xlsx / .xls) أو CSV (.csv) فقط.');
       return;
     }
 
     try {
       setParsing(true);
-      setFileName(file.name);
+      lastFileRef.current = file;
+      setFileName(file.name || 'ملف إكسل');
       const branches = StorageService.getBranches();
       const defaultBranchId = branches.find((b) => b.isDefault)?.id || branches[0]?.id;
+      const effCurr = overrideCurrency || fileCurrency;
+      const effBackorder = overrideBackorder ?? allowBackorderOnZeroStock;
       const result = await parseProductImportFile(file, {
         stores,
         categories,
         existingProducts,
         defaultBranchId,
+        priceMultiplier: getMultiplier(effCurr),
+        allowBackorderOnZeroStock: effBackorder,
       });
       setSummary(result);
     } catch (err) {
       setSummary(null);
-      setErrorMsg(err instanceof Error ? err.message : 'تعذر قراءة الملف. تأكد من تنسيق الأعمدة.');
+      setErrorMsg(err instanceof Error ? err.message : 'تعذر قراءة الملف. تأكد أنه ملف Excel (.xlsx / .xls) أو CSV صالح.');
     } finally {
       setParsing(false);
     }
@@ -213,24 +244,92 @@ export const ProductImportModal: React.FC<ProductImportModalProps> = ({
               <span className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800">رابط الصورة (اختياري)</span>
             </div>
             <p className="text-[11px] text-amber-300/90">
-              يمكنك ترك عمود «رابط الصورة» فارغاً، وبعد الاستيراد افتح كل منتج لرفع صورته الحقيقية يدوياً (ستظهر صورة القسم مؤقتاً).
+              يدعم النظام ملف المدير مباشرةً (رقم المنتج، اسم المنتج، باي فلتر، السعر، الكمية، الوصف). المنتجات ذات السعر 0 تحصل تلقائياً على زر «اسأل عن السعر عبر واتساب».
             </p>
           </div>
 
-          {/* Step 2: Upload Dropzone */}
+          {/* Import Currency & Zero-Stock Behavior */}
+          <div className="p-4 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span className="text-xs font-black text-white">عملة الأسعار داخل ملف Excel:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { code: 'SAR', label: `ريال سعودي (× ${sarRate} ر.ي)` },
+                    { code: 'YER', label: 'ريال يمني (مباشر)' },
+                    { code: 'USD', label: `دولار أمريكي (× ${usdRate} ر.ي)` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => {
+                      setFileCurrency(opt.code);
+                      if (lastFileRef.current) {
+                        handleFileSelected(lastFileRef.current, opt.code, allowBackorderOnZeroStock);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+                      fileCurrency === opt.code
+                        ? 'bg-pink-600 text-white shadow'
+                        : 'bg-zinc-900 border border-zinc-700 text-zinc-300 hover:border-pink-500/60'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-bold text-zinc-300 cursor-pointer pt-1 border-t border-zinc-800/80">
+              <input
+                type="checkbox"
+                checked={allowBackorderOnZeroStock}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAllowBackorderOnZeroStock(checked);
+                  if (lastFileRef.current) {
+                    handleFileSelected(lastFileRef.current, fileCurrency, checked);
+                  }
+                }}
+                className="rounded border-zinc-700 bg-zinc-900 accent-pink-600 w-4 h-4"
+              />
+              <span>تفعيل «متوفر حسب الطلب» تلقائياً للمنتجات التي كميتها 0 (يمكن تعديل الكمية لاحقاً في أي وقت)</span>
+            </label>
+          </div>
+
+          {/* Step 2: Upload Dropzone (no restrictive accept attribute so Android Chrome never greys out .xlsx files) */}
           <div className="space-y-2">
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx,.xls,.csv"
               className="hidden"
-              onChange={(e) => handleFileSelected(e.target.files?.[0])}
+              onChange={(e) => {
+                const picked = e.target.files?.[0];
+                e.target.value = '';
+                handleFileSelected(picked);
+              }}
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const dropped = e.dataTransfer.files?.[0];
+                handleFileSelected(dropped);
+              }}
               disabled={parsing}
-              className="w-full p-6 rounded-2xl border-2 border-dashed border-zinc-700 hover:border-pink-500 bg-zinc-950/60 hover:bg-pink-500/5 transition flex flex-col items-center justify-center gap-2 text-center disabled:opacity-60"
+              className={`w-full p-6 rounded-2xl border-2 border-dashed transition flex flex-col items-center justify-center gap-2 text-center disabled:opacity-60 ${
+                isDragging
+                  ? 'border-pink-500 bg-pink-500/10'
+                  : 'border-zinc-700 hover:border-pink-500 bg-zinc-950/60 hover:bg-pink-500/5'
+              }`}
             >
               {parsing ? (
                 <>
@@ -243,7 +342,7 @@ export const ProductImportModal: React.FC<ProductImportModalProps> = ({
                   <span className="text-xs font-black text-white">
                     {fileName ? `الملف المختار: ${fileName} (اضغط للاستبدال)` : '2. اضغط لاختيار ملف Excel (.xlsx / .xls) أو CSV'}
                   </span>
-                  <span className="text-[11px] text-zinc-400">يدعم العناوين العربية والإنجليزية والأرقام العربية</span>
+                  <span className="text-[11px] text-zinc-400">يدعم العناوين العربية والإنجليزية والأرقام العربية والسحب والإفلات</span>
                 </>
               )}
             </button>

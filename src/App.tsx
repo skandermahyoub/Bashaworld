@@ -42,33 +42,44 @@ const RouteLoadingFallback: React.FC = () => (
     <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">جاري تحميل القسم...</p>
   </div>
 );
-import { ShieldAlert, LogIn, Copy, Check, RefreshCw, LogOut, Store, Loader2, Lock, Mail, UserPlus, AlertTriangle } from 'lucide-react';
+import { ShieldAlert, LogIn, Copy, Check, RefreshCw, LogOut, Store, Loader2, Lock, AlertTriangle, User, ChevronDown } from 'lucide-react';
+import { Permission, ROLE_DEFINITIONS } from './types/auth';
 
-const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+interface ProtectedRouteGateProps {
+  children: React.ReactNode;
+  requiredPermissions: Permission[];
+  portalTitle: string;
+}
+
+const ProtectedRouteGate: React.FC<ProtectedRouteGateProps> = ({
+  children,
+  requiredPermissions,
+  portalTitle,
+}) => {
   const { setMainView } = useApp();
   const {
     authUser,
+    role,
     isAuthenticated,
     isLoading,
     isProfileMissing,
     isDisabled,
     isSupabaseReady,
     authError,
+    can,
     signInWithEmail,
-    signUpWithEmail,
     resetPassword,
     signOut,
     refreshProfile,
   } = useAuth();
   const [copiedUid, setCopiedUid] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [showStaffOnboardingInfo, setShowStaffOnboardingInfo] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [localMsg, setLocalMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
-  const handleEmailAuth = async (e: React.FormEvent) => {
+  const handleStaffSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalMsg(null);
     if (!email.trim() || !password) {
@@ -77,20 +88,9 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     try {
       setSubmitting(true);
-      if (authMode === 'signin') {
-        await signInWithEmail(email.trim(), password);
-      } else {
-        const res = await signUpWithEmail(email.trim(), password, displayName.trim());
-        if (res.needsEmailConfirmation) {
-          setLocalMsg({
-            type: 'success',
-            text: 'تم إنشاء الحساب! يرجى تأكيد بريدك الإلكتروني عبر الرسالة المرسلة ثم تسجيل الدخول.',
-          });
-          setAuthMode('signin');
-        }
-      }
+      await signInWithEmail(email.trim(), password);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء المصادقة';
+      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء تسجيل الدخول';
       setLocalMsg({ type: 'error', text: msg });
     } finally {
       setSubmitting(false);
@@ -102,7 +102,7 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-white min-h-[60vh]">
         <Loader2 className="w-10 h-10 text-pink-500 animate-spin mb-4" />
         <h2 className="text-lg font-black mb-1">جاري التحقق من الهوية والصلاحيات...</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">يتم الآن التحقق من جلسة Supabase Auth وسجل الصلاحيات</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">يرجى الانتظار لحظة أثناء التحقق من صلاحية الوصول</p>
       </div>
     );
   }
@@ -115,54 +115,18 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
             <div className="w-14 h-14 mx-auto rounded-2xl bg-pink-500/15 border border-pink-500/30 flex items-center justify-center text-pink-500">
               <Lock className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-black">بوابة الدخول الآمن للإدارة والكاشير</h2>
+            <h2 className="text-xl font-black">بوابة {portalTitle}</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-              هذا القسم مخصص لموظفي عالم الباشا المعتمدين فقط عبر Supabase Auth.
+              هذا القسم مخصص لموظفي وإدارة عالم الباشا المعتمدين فقط. تسجيل الدخول هنا لا يمنح صلاحيات إدارية إلا للحسابات المصرح لها مسبقاً.
             </p>
           </div>
 
           {!isSupabaseReady && (
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-600 dark:text-amber-300 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                مفاتيح Supabase غير مضافة بعد في متغيرات البيئة (<code className="font-mono">VITE_SUPABASE_URL</code> و{' '}
-                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>). أضفها في Render أو ملف <code className="font-mono">.env</code> لتفعيل الدخول السحابي.
-              </span>
+              <span>خدمة المصادقة السحابية غير مفعلة حالياً في إعدادات الاستضافة.</span>
             </div>
           )}
-
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('signin');
-                setLocalMsg(null);
-              }}
-              className={`py-2 rounded-lg text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
-                authMode === 'signin'
-                  ? 'bg-pink-600 text-white shadow'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>تسجيل الدخول</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('signup');
-                setLocalMsg(null);
-              }}
-              className={`py-2 rounded-lg text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
-                authMode === 'signup'
-                  ? 'bg-pink-600 text-white shadow'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>حساب جديد</span>
-            </button>
-          </div>
 
           {(localMsg || authError) && (
             <div
@@ -176,28 +140,15 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
             </div>
           )}
 
-          <form onSubmit={handleEmailAuth} className="space-y-3 text-xs">
-            {authMode === 'signup' && (
-              <div>
-                <label className="block text-zinc-500 dark:text-zinc-400 mb-1 font-bold">الاسم الكامل:</label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="مثال: إسكندر الباشا"
-                  className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
-                />
-              </div>
-            )}
-
+          <form onSubmit={handleStaffSignIn} className="space-y-3 text-xs">
             <div>
-              <label className="block text-zinc-500 dark:text-zinc-400 mb-1 font-bold">البريد الإلكتروني:</label>
+              <label className="block text-zinc-500 dark:text-zinc-400 mb-1 font-bold">البريد الإلكتروني للموظف:</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                placeholder="staff@albashaworld.com"
                 dir="ltr"
                 className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-zinc-900 dark:text-white font-mono text-left focus:outline-none focus:border-pink-500"
               />
@@ -206,37 +157,35 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-zinc-500 dark:text-zinc-400 font-bold">كلمة المرور:</label>
-                {authMode === 'signin' && (
-                  <button
-                    type="button"
-                    disabled={submitting || !isSupabaseReady}
-                    onClick={async () => {
-                      setLocalMsg(null);
-                      if (!email.trim()) {
-                        setLocalMsg({ type: 'error', text: 'يرجى إدخال البريد الإلكتروني أولاً لاستعادة كلمة المرور.' });
-                        return;
-                      }
-                      try {
-                        setSubmitting(true);
-                        await resetPassword(email.trim());
-                        setLocalMsg({
-                          type: 'success',
-                          text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.',
-                        });
-                      } catch (err) {
-                        setLocalMsg({
-                          type: 'error',
-                          text: err instanceof Error ? err.message : 'تعذر إرسال رابط الاستعادة',
-                        });
-                      } finally {
-                        setSubmitting(false);
-                      }
-                    }}
-                    className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold disabled:opacity-50"
-                  >
-                    نسيت كلمة المرور؟
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={submitting || !isSupabaseReady}
+                  onClick={async () => {
+                    setLocalMsg(null);
+                    if (!email.trim()) {
+                      setLocalMsg({ type: 'error', text: 'يرجى إدخال البريد الإلكتروني أولاً لاستعادة كلمة المرور.' });
+                      return;
+                    }
+                    try {
+                      setSubmitting(true);
+                      await resetPassword(email.trim());
+                      setLocalMsg({
+                        type: 'success',
+                        text: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.',
+                      });
+                    } catch (err) {
+                      setLocalMsg({
+                        type: 'error',
+                        text: err instanceof Error ? err.message : 'تعذر إرسال رابط الاستعادة',
+                      });
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                  className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold disabled:opacity-50"
+                >
+                  نسيت كلمة المرور؟
+                </button>
               </div>
               <input
                 type="password"
@@ -255,18 +204,20 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
               disabled={submitting || !isSupabaseReady}
               className="w-full py-3 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
             >
-              <Mail className="w-4 h-4" />
-              <span>
-                {submitting
-                  ? 'جاري المعالجة...'
-                  : authMode === 'signin'
-                  ? 'دخول بالبريد الإلكتروني'
-                  : 'إنشاء حساب موظف جديد'}
-              </span>
+              <LogIn className="w-4 h-4" />
+              <span>{submitting ? 'جاري التحقق...' : 'دخول الموظفين بالبريد الإلكتروني'}</span>
             </button>
           </form>
 
-          <div className="flex flex-col gap-2.5 pt-1">
+          <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <button
+              type="button"
+              onClick={() => setMainView('account')}
+              className="w-full py-2.5 px-4 rounded-xl bg-pink-500/10 hover:bg-pink-500/15 border border-pink-500/25 text-pink-600 dark:text-pink-400 font-extrabold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <User className="w-4 h-4" />
+              <span>هل أنت عميل؟ سجّل دخولك أو أنشئ حساباً من صفحة حسابي</span>
+            </button>
             <button
               type="button"
               onClick={() => setMainView('storefront')}
@@ -281,74 +232,6 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }
 
-  if (isProfileMissing) {
-    const uid = authUser?.uid || '';
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-white min-h-[60vh]">
-        <div className="max-w-lg w-full p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-pink-500/30 space-y-4 shadow-2xl text-right">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-pink-500/15 border border-pink-500/30 flex items-center justify-center text-pink-500 shrink-0">
-              <ShieldAlert className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-lg font-black">حسابك غير مُربوط بدور وظيفي بعد</h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                تم تسجيل دخولك بنجاح في Supabase، ولكن لم يُعيّن لك دور وظيفي في جدول <code className="text-pink-500 font-mono">public.profiles</code> بعد.
-              </p>
-            </div>
-          </div>
-
-          {authError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-500">
-              {authError}
-            </div>
-          )}
-
-          <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
-            <div>
-              <span className="text-zinc-500 text-[10px] block">البريد الإلكتروني:</span>
-              <span className="font-mono font-bold">{authUser?.email}</span>
-            </div>
-            <div>
-              <span className="text-zinc-500 text-[10px] block">معرف Supabase UID الخاص بك:</span>
-              <div className="flex items-center justify-between gap-2 mt-1">
-                <code className="font-mono text-pink-500 text-[11px] break-all">{uid}</code>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(uid);
-                    setCopiedUid(true);
-                    setTimeout(() => setCopiedUid(false), 2000);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-[10px] font-bold flex items-center gap-1 shrink-0"
-                >
-                  {copiedUid ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedUid ? 'تم النسخ' : 'نسخ UID'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-2">
-            <button
-              onClick={() => refreshProfile()}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>إعادة التحقق</span>
-            </button>
-            <button
-              onClick={() => signOut().then(() => setMainView('storefront'))}
-              className="py-2.5 px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 font-bold text-xs flex items-center justify-center gap-1.5"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>خروج</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (isDisabled) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-white min-h-[60vh]">
@@ -356,9 +239,9 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">
             <ShieldAlert className="w-7 h-7" />
           </div>
-          <h2 className="text-xl font-black">تم تعطيل هذا الحساب</h2>
+          <h2 className="text-xl font-black">تم تعطيل صلاحية هذا الحساب</h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-            حسابك (<span className="font-mono">{authUser?.email}</span>) معطل حالياً. يرجى التواصل مع مالك النظام لإعادة التفعيل.
+            حسابك (<span className="font-mono">{authUser?.email}</span>) معطل حالياً عن الوصول إلى بوابات الموظفين. يرجى التواصل مع مالك النظام لإعادة التفعيل.
           </p>
           <div className="flex gap-2">
             <button
@@ -372,6 +255,138 @@ const ProtectedRouteGate: React.FC<{ children: React.ReactNode }> = ({ children 
               className="flex-1 py-2.5 px-4 rounded-xl bg-rose-500/20 text-rose-500 font-bold text-xs"
             >
               تسجيل الخروج
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isProfileMissing) {
+    const uid = authUser?.uid || '';
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-white min-h-[60vh]">
+        <div className="max-w-md w-full p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-2xl text-right">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500 shrink-0">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-black">هذا القسم مخصص للإدارة والموظفين فقط</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                أنت مسجل الدخول بحساب عميل ({authUser?.email}) ولا يملك هذا الحساب صلاحية دخول {portalTitle}.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <button
+              onClick={() => setMainView('account')}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>الانتقال إلى حسابي</span>
+            </button>
+            <button
+              onClick={() => setMainView('storefront')}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>العودة للمتجر</span>
+            </button>
+          </div>
+
+          {/* Optional collapsed onboarding disclosure for legitimate new staff awaiting role assignment */}
+          <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setShowStaffOnboardingInfo((prev) => !prev)}
+              className="w-full flex items-center justify-between text-[11px] font-bold text-zinc-500 dark:text-zinc-400 hover:text-pink-500 transition py-1"
+            >
+              <span>هل أنت موظف جديد بانتظار تفعيل الصلاحية من المالك؟</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showStaffOnboardingInfo ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showStaffOnboardingInfo && (
+              <div className="mt-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-2.5 text-xs">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  أرسل معرف حسابك التالي لمالك النظام لتعيين دورك الوظيفي من قسم فريق العمل، ثم اضغط إعادة التحقق.
+                </p>
+                {authError && (
+                  <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-500">
+                    {authError}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-900 px-2.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                  <code className="font-mono text-pink-500 text-[10px] break-all">{uid}</code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(uid);
+                      setCopiedUid(true);
+                      setTimeout(() => setCopiedUid(false), 2000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    {copiedUid ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedUid ? 'تم النسخ' : 'نسخ المعرف'}</span>
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshProfile()}
+                    className="flex-1 py-2 px-3 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>إعادة التحقق</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => signOut().then(() => setMainView('storefront'))}
+                    className="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 font-bold text-[11px] flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>خروج</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const hasRequiredAccess = requiredPermissions.some((perm) => can(perm));
+  if (!hasRequiredAccess) {
+    const roleLabel = role ? ROLE_DEFINITIONS[role]?.labelAr : 'عميل';
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-white min-h-[60vh]">
+        <div className="max-w-md w-full p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-rose-500/30 space-y-4 shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-black">غير مصرح لك بالوصول إلى {portalTitle}</h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+            دورك الحالي ({roleLabel}) لا يملك صلاحية فتح هذا القسم.
+          </p>
+          <div className="flex flex-wrap gap-2 justify-center pt-1">
+            {can('pos.access') && (
+              <button
+                onClick={() => setMainView('pos')}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs transition"
+              >
+                فتح نقطة البيع
+              </button>
+            )}
+            <button
+              onClick={() => setMainView('storefront')}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 font-bold text-xs transition"
+            >
+              العودة للمتجر
             </button>
           </div>
         </div>
@@ -406,12 +421,15 @@ const AppContent: React.FC = () => {
           {mainView === 'wishlist' && <CustomerAccountPage initialTab="wishlist" />}
           {mainView === 'compare' && <ComparePage />}
           {mainView === 'pos' && (
-            <ProtectedRouteGate>
+            <ProtectedRouteGate requiredPermissions={['pos.access']} portalTitle="نقطة البيع (POS)">
               <POSScreen />
             </ProtectedRouteGate>
           )}
           {mainView === 'admin' && (
-            <ProtectedRouteGate>
+            <ProtectedRouteGate
+              requiredPermissions={['admin.access', 'inventory.view', 'delivery.view']}
+              portalTitle="لوحة التحكم والإدارة"
+            >
               <AdminLayout />
             </ProtectedRouteGate>
           )}

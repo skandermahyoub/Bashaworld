@@ -833,23 +833,29 @@ export const CustomizerSettingsTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             <span className="font-bold text-zinc-300">العملة الافتراضية لعرض الأسعار للعملاء:</span>
             <div className="flex items-center gap-2">
-              {(['YER', 'SAR', 'USD'] as const).map((curr) => (
-                <button
-                  key={curr}
-                  type="button"
-                  onClick={() => setActiveCurrency(curr)}
-                  className={`px-3 py-1 rounded-lg font-bold transition ${
-                    activeCurrency === curr
-                      ? 'bg-pink-600 text-white shadow'
-                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                  }`}
-                >
-                  {curr === 'YER' ? 'الريال اليمني (ر.ي)' : curr === 'SAR' ? 'الريال السعودي (ر.س)' : 'الدولار ($)'}
-                </button>
-              ))}
+              {(['YER', 'SAR', 'USD'] as const).map((curr) => {
+                const isSelected = (form.activeCurrency || activeCurrency) === curr;
+                return (
+                  <button
+                    key={curr}
+                    type="button"
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, activeCurrency: curr }));
+                      setActiveCurrency(curr);
+                    }}
+                    className={`px-3 py-1 rounded-lg font-bold transition ${
+                      isSelected
+                        ? 'bg-pink-600 text-white shadow'
+                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {curr === 'YER' ? 'الريال اليمني (ر.ي)' : curr === 'SAR' ? 'الريال السعودي (ر.س)' : 'الدولار ($)'}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

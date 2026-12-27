@@ -416,16 +416,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const rates = settings.exchangeRates || { YER: 1, SAR: 430, USD: 1630 };
       if (curr === 'SAR') {
         const val = amountInYER / (rates.SAR || 430);
-        return `${Math.round(val).toLocaleString('ar-SA')} ر.س`;
+        const rounded = Math.round(val * 100) / 100;
+        const formatted = Number.isInteger(rounded)
+          ? rounded.toLocaleString('ar-SA')
+          : rounded.toLocaleString('ar-SA', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+        return `${formatted} ر.س`;
       }
       if (curr === 'USD') {
         const val = amountInYER / (rates.USD || 1630);
-        return `$${(Math.round(val * 100) / 100).toLocaleString('en-US')}`;
+        const rounded = Math.round(val * 100) / 100;
+        return `$${rounded.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
       }
       return `${Math.round(amountInYER).toLocaleString('ar-YE')} ر.ي`;
     },
     [activeCurrency, settings.exchangeRates]
   );
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('albasha_active_currency');
+      if (!saved && settings.activeCurrency) {
+        setActiveCurrencyState(settings.activeCurrency);
+      }
+    } catch {}
+  }, [settings.activeCurrency]);
 
   const [activeShift, setActiveShift] = useState<CashierShift | undefined>(() => StorageService.getActiveShift());
 
@@ -593,6 +607,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addToCart = useCallback(
     (product: Product, variant?: ProductVariant, quantity = 1) => {
+      const unitPrice = variant ? variant.price : product.sellingPrice;
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        showToast({
+          type: 'info',
+          title: 'السعر عند الاستفسار عبر واتساب',
+          message: `تواصل معنا عبر واتساب لمعرفة السعر الحالي لـ "${product.nameAr}"`,
+        });
+        return;
+      }
       const currentStock = variant ? variant.stock : product.stock;
       if (currentStock <= 0 && !product.allowBackorder) {
         showToast({ type: 'error', title: 'المنتج نافد من المخزون حاليًا' });

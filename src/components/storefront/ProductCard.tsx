@@ -6,11 +6,12 @@
  */
 
 import React from 'react';
-import { Heart, GitCompareArrows, ShoppingBag, Star } from 'lucide-react';
+import { Heart, GitCompareArrows, ShoppingBag, Star, MessageCircle } from 'lucide-react';
 import { Product } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { getStoreTheme } from '../../utils/storeThemes';
+import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 
 interface ProductCardProps {
   product: Product;
@@ -19,6 +20,7 @@ interface ProductCardProps {
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const {
     stores,
+    settings,
     setSelectedProductForModal,
     addToCart,
     formatPrice,
@@ -28,14 +30,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     toggleCompare,
   } = useApp();
 
+  const priceOnRequest = isPriceOnRequest(product.sellingPrice);
   const discount =
-    product.comparePrice && product.comparePrice > product.sellingPrice
+    !priceOnRequest && product.comparePrice && product.comparePrice > product.sellingPrice
       ? Math.round(((product.comparePrice - product.sellingPrice) / product.comparePrice) * 100)
       : 0;
 
   const isWishlisted = wishlistIds.includes(product.id);
   const isCompared = compareIds.includes(product.id);
   const deptTheme = getStoreTheme(product.storeId);
+  const storeName = stores.find((s) => s.id === product.storeId)?.nameAr;
+  const whatsappUrl = buildPriceInquiryWhatsAppUrl(settings.whatsapp, {
+    nameAr: product.nameAr,
+    sku: product.sku,
+    storeName,
+  });
 
   const prodReviews = StorageService.getProductReviews(product.id);
   const avgRating =
@@ -73,6 +82,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           {product.isNew && (
             <span className="px-2 py-0.5 rounded-lg bg-zinc-900/85 text-pink-300 border border-pink-400/40 font-extrabold text-[10px] shadow">
               جديدنا
+            </span>
+          )}
+          {product.stock <= 0 && product.allowBackorder && (
+            <span className="px-2 py-0.5 rounded-lg bg-sky-600/90 text-white font-extrabold text-[10px] shadow">
+              حسب الطلب
+            </span>
+          )}
+          {product.stock <= 0 && !product.allowBackorder && (
+            <span className="px-2 py-0.5 rounded-lg bg-zinc-900/90 text-rose-400 border border-rose-500/40 font-extrabold text-[10px] shadow">
+              نفدت الكمية
             </span>
           )}
         </div>
@@ -116,7 +135,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
           <span className="px-2 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-zinc-100 text-[9px] font-bold inline-flex items-center gap-1">
             <span className={`w-1.5 h-1.5 rounded-full ${deptTheme.dotBg}`} />
-            <span>{stores.find((s) => s.id === product.storeId)?.nameAr}</span>
+            <span>{storeName}</span>
           </span>
           {avgRating && (
             <span className="px-1.5 py-0.5 rounded-lg bg-black/75 backdrop-blur-md text-pink-300 text-[10px] font-bold flex items-center gap-0.5">
@@ -145,26 +164,48 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         </div>
 
         <div className="pt-3 mt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
-          <div className="text-right">
-            <span className="text-xs sm:text-base font-black text-pink-600 dark:text-pink-400 tabular-nums">
-              {formatPrice(product.sellingPrice)}
-            </span>
-            {product.comparePrice && product.comparePrice > product.sellingPrice && (
-              <span className="block text-[10px] text-zinc-400 line-through tabular-nums">
-                {formatPrice(product.comparePrice)}
+          <div className="text-right min-w-0">
+            {priceOnRequest ? (
+              <span className="text-[11px] sm:text-xs font-extrabold text-emerald-600 dark:text-emerald-400 block">
+                السعر عند الاستفسار
               </span>
+            ) : (
+              <>
+                <span className="text-xs sm:text-base font-black text-pink-600 dark:text-pink-400 tabular-nums">
+                  {formatPrice(product.sellingPrice)}
+                </span>
+                {product.comparePrice && product.comparePrice > product.sellingPrice && (
+                  <span className="block text-[10px] text-zinc-400 line-through tabular-nums">
+                    {formatPrice(product.comparePrice)}
+                  </span>
+                )}
+              </>
             )}
           </div>
 
-          <button
-            onClick={() => addToCart(product, product.variants?.[0], 1)}
-            disabled={product.stock <= 0 && !product.allowBackorder}
-            className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center gap-1 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-md shadow-pink-600/20 active:scale-95"
-            title="إضافة سريعة للسلة"
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>أضف</span>
-          </button>
+          {priceOnRequest ? (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-l from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center gap-1 transition shadow-md shadow-emerald-600/20 active:scale-95 shrink-0"
+              title="اسأل عن السعر عبر واتساب"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>واتساب</span>
+            </a>
+          ) : (
+            <button
+              onClick={() => addToCart(product, product.variants?.[0], 1)}
+              disabled={product.stock <= 0 && !product.allowBackorder}
+              className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center gap-1 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-md shadow-pink-600/20 active:scale-95 shrink-0"
+              title="إضافة سريعة للسلة"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>أضف</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

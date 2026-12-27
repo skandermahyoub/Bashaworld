@@ -34,13 +34,9 @@ export const FloatingSideDock: React.FC = () => {
     { code: 'USD', label: 'دولار أمريكي ($)', short: 'USD' },
   ];
 
-  const handleWhatsAppClick = () => {
-    setIsCurrencyMenuOpen(false);
-    const text = 'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.';
-    const cleanPhone = (settings.whatsapp || '967777313313').replace(/\D/g, '');
-    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
+  const whatsappDirectUrl = `https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '') || '967777313313'}?text=${encodeURIComponent(
+    'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.'
+  )}`;
 
   return (
     <div
@@ -137,14 +133,17 @@ export const FloatingSideDock: React.FC = () => {
         <div className="w-5 h-px bg-white/25" />
 
         {/* 4. WhatsApp Direct Inquiry */}
-        <button
-          onClick={handleWhatsAppClick}
+        <a
+          href={whatsappDirectUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setIsCurrencyMenuOpen(false)}
           aria-label="تواصل معنا عبر واتساب"
           title="تواصل معنا فورياً عبر واتساب"
           className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition active:scale-90"
         >
           <MessageCircle className="w-4 h-4 text-white" />
-        </button>
+        </a>
       </div>
     </div>
   );

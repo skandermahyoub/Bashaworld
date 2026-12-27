@@ -5,7 +5,7 @@
  * ALBASHA WORLD - Storefront Home & Direct Department/Category Catalog View
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -49,6 +49,11 @@ export const StorefrontHome: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'featured' | 'price_low' | 'price_high' | 'newest'>('featured');
   const [showAllCatalogOnHome, setShowAllCatalogOnHome] = useState<boolean>(false);
+  const [visibleCount, setVisibleCount] = useState<number>(24);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [selectedStore, selectedCategory, searchQuery, sortBy, showAllCatalogOnHome]);
 
   const isFilteredView =
     selectedStore !== 'all' || selectedCategory !== 'all' || showAllCatalogOnHome || searchQuery.trim().length > 0;
@@ -67,11 +72,32 @@ export const StorefrontHome: React.FC = () => {
 
   const sortedProducts = useMemo(() => {
     const list = [...products];
-    if (sortBy === 'price_low') list.sort((a, b) => a.sellingPrice - b.sellingPrice);
-    else if (sortBy === 'price_high') list.sort((a, b) => b.sellingPrice - a.sellingPrice);
-    else if (sortBy === 'newest') list.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
+    if (sortBy === 'price_low') {
+      list.sort((a, b) => {
+        const aZero = a.sellingPrice <= 0 ? 1 : 0;
+        const bZero = b.sellingPrice <= 0 ? 1 : 0;
+        if (aZero !== bZero) return aZero - bZero;
+        return a.sellingPrice - b.sellingPrice;
+      });
+    } else if (sortBy === 'price_high') {
+      list.sort((a, b) => b.sellingPrice - a.sellingPrice);
+    } else if (sortBy === 'newest') {
+      list.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
+    } else {
+      // Featured: prioritize featured items, then priced in-stock items
+      list.sort((a, b) => {
+        const scoreA = (a.featured ? 8 : 0) + (a.bestseller ? 4 : 0) + (a.sellingPrice > 0 ? 2 : 0) + (a.stock > 0 ? 1 : 0);
+        const scoreB = (b.featured ? 8 : 0) + (b.bestseller ? 4 : 0) + (b.sellingPrice > 0 ? 2 : 0) + (b.stock > 0 ? 1 : 0);
+        return scoreB - scoreA;
+      });
+    }
     return list;
   }, [products, sortBy]);
+
+  const visibleProducts = useMemo(
+    () => sortedProducts.slice(0, visibleCount),
+    [sortedProducts, visibleCount]
+  );
 
   const activeStoreObj = stores.find((s) => s.id === selectedStore);
   const activeCategoryObj = categories.find((c) => c.id === selectedCategory);
@@ -283,10 +309,26 @@ export const StorefrontHome: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
-                {sortedProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+                  {visibleProducts.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </div>
+
+                {visibleCount < sortedProducts.length && (
+                  <div className="flex flex-col items-center gap-2 pt-2">
+                    <p className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
+                      يتم عرض {visibleProducts.length} من أصل {sortedProducts.length} منتج
+                    </p>
+                    <button
+                      onClick={() => setVisibleCount((prev) => prev + 24)}
+                      className="px-6 py-2.5 rounded-xl bg-white dark:bg-zinc-900 hover:bg-pink-600 dark:hover:bg-pink-600 text-zinc-900 dark:text-white hover:text-white border border-zinc-200 dark:border-zinc-800 hover:border-pink-500 text-xs font-black transition shadow-sm"
+                    >
+                      عرض المزيد من المنتجات (+{Math.min(24, sortedProducts.length - visibleCount)})
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>

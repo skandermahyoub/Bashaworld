@@ -21,11 +21,13 @@ import {
   Heart,
   Bell,
   MessageSquare,
+  MessageCircle,
   GitCompareArrows,
 } from 'lucide-react';
 import { ProductVariant } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
+import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 
 export const ProductDetailModal: React.FC = () => {
   const {
@@ -35,6 +37,8 @@ export const ProductDetailModal: React.FC = () => {
     setIsCartDrawerOpen,
     showToast,
     formatPrice,
+    settings,
+    stores,
     wishlistIds,
     toggleWishlist,
     compareIds,
@@ -327,13 +331,21 @@ export const ProductDetailModal: React.FC = () => {
                 )}
 
                 <div className="flex items-baseline gap-3 pt-1 flex-wrap">
-                  <span className="text-2xl sm:text-3xl font-black text-pink-600 dark:text-pink-400 tabular-nums">
-                    {formatPrice(currentPrice)}
-                  </span>
-                  {comparePrice && comparePrice > currentPrice && (
-                    <span className="text-sm text-zinc-400 dark:text-zinc-500 line-through tabular-nums">
-                      {formatPrice(comparePrice)}
+                  {isPriceOnRequest(currentPrice) ? (
+                    <span className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400">
+                      السعر عند الاستفسار عبر واتساب
                     </span>
+                  ) : (
+                    <>
+                      <span className="text-2xl sm:text-3xl font-black text-pink-600 dark:text-pink-400 tabular-nums">
+                        {formatPrice(currentPrice)}
+                      </span>
+                      {comparePrice && comparePrice > currentPrice && (
+                        <span className="text-sm text-zinc-400 dark:text-zinc-500 line-through tabular-nums">
+                          {formatPrice(comparePrice)}
+                        </span>
+                      )}
+                    </>
                   )}
 
                   <div className="mr-auto">
@@ -346,6 +358,11 @@ export const ProductDetailModal: React.FC = () => {
                       <span className="text-xs font-semibold text-pink-600 dark:text-pink-400 flex items-center gap-1">
                         <span className="w-2 h-2 rounded-full bg-pink-500 animate-ping" />
                         متبقي كمية محدودة ({currentStock} {product.unit})
+                      </span>
+                    ) : product.allowBackorder ? (
+                      <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-sky-500" />
+                        متوفر حسب الطلب / التوفر الحالي
                       </span>
                     ) : (
                       <span className="text-xs font-semibold text-rose-500">نافد من المخزون حاليًا</span>
@@ -398,7 +415,7 @@ export const ProductDetailModal: React.FC = () => {
                   </div>
                 )}
 
-                {currentStock > 0 ? (
+                {!isPriceOnRequest(currentPrice) && (currentStock > 0 || product.allowBackorder) ? (
                   <div className="flex items-center gap-4 pt-2">
                     <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300">الكمية:</span>
                     <div className="flex items-center rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 overflow-hidden">
@@ -413,15 +430,17 @@ export const ProductDetailModal: React.FC = () => {
                         {quantity}
                       </span>
                       <button
-                        onClick={() => setQuantity(Math.min(currentStock, quantity + 1))}
+                        onClick={() =>
+                          setQuantity(product.allowBackorder ? Math.min(99, quantity + 1) : Math.min(currentStock, quantity + 1))
+                        }
                         className="px-3 py-2 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200 dark:hover:bg-zinc-700 transition"
-                        disabled={quantity >= currentStock}
+                        disabled={!product.allowBackorder && quantity >= currentStock}
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                ) : (
+                ) : !isPriceOnRequest(currentPrice) ? (
                   <form
                     onSubmit={handleRestockSubscribe}
                     className="p-3.5 rounded-2xl bg-pink-500/10 border border-pink-500/30 space-y-2 text-xs"
@@ -452,28 +471,44 @@ export const ProductDetailModal: React.FC = () => {
                       </div>
                     )}
                   </form>
-                )}
+                ) : null}
               </div>
 
               <div className="space-y-2 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={handleAddToCart}
-                    disabled={currentStock <= 0 && !product.allowBackorder}
-                    className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold text-xs sm:text-sm border border-zinc-200 dark:border-zinc-700 transition disabled:opacity-50"
+                {isPriceOnRequest(currentPrice) ? (
+                  <a
+                    href={buildPriceInquiryWhatsAppUrl(settings.whatsapp, {
+                      nameAr: product.nameAr,
+                      sku: product.sku,
+                      storeName: stores.find((s) => s.id === product.storeId)?.nameAr,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-gradient-to-l from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-600/25 transition"
                   >
-                    <ShoppingBag className="w-4 h-4 text-pink-600 dark:text-pink-400" />
-                    <span>إضافة للسلة</span>
-                  </button>
+                    <MessageCircle className="w-4 h-4" />
+                    <span>اسأل عن السعر مباشرة عبر واتساب</span>
+                  </a>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      onClick={handleAddToCart}
+                      disabled={currentStock <= 0 && !product.allowBackorder}
+                      className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-bold text-xs sm:text-sm border border-zinc-200 dark:border-zinc-700 transition disabled:opacity-50"
+                    >
+                      <ShoppingBag className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+                      <span>إضافة للسلة</span>
+                    </button>
 
-                  <button
-                    onClick={handleBuyNow}
-                    disabled={currentStock <= 0 && !product.allowBackorder}
-                    className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-pink-600/25 transition disabled:opacity-50"
-                  >
-                    <span>شراء فوري الآن</span>
-                  </button>
-                </div>
+                    <button
+                      onClick={handleBuyNow}
+                      disabled={currentStock <= 0 && !product.allowBackorder}
+                      className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-pink-600/25 transition disabled:opacity-50"
+                    >
+                      <span>شراء فوري الآن</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -596,7 +631,7 @@ export const ProductDetailModal: React.FC = () => {
                         {rel.nameAr}
                       </p>
                       <p className="text-xs font-bold text-pink-600 dark:text-pink-400 mt-0.5">
-                        {formatPrice(rel.sellingPrice)}
+                        {isPriceOnRequest(rel.sellingPrice) ? 'السعر عند الاستفسار' : formatPrice(rel.sellingPrice)}
                       </p>
                     </div>
                   </div>

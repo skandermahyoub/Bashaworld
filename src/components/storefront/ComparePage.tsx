@@ -15,9 +15,11 @@ import {
   CheckCircle2,
   XCircle,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
+import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 
 export const ComparePage: React.FC = () => {
   const {
@@ -29,6 +31,7 @@ export const ComparePage: React.FC = () => {
     setSelectedProductForModal,
     formatPrice,
     stores,
+    settings,
   } = useApp();
 
   const allProducts = StorageService.getProducts();
@@ -138,16 +141,22 @@ export const ComparePage: React.FC = () => {
                 </td>
                 {comparedProducts.map((p) => (
                   <td key={p.id} className="p-4 border-r border-zinc-200 dark:border-zinc-800">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-base font-black text-pink-600 dark:text-pink-400">
-                        {formatPrice(p.sellingPrice)}
+                    {isPriceOnRequest(p.sellingPrice) ? (
+                      <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        السعر عند الاستفسار
                       </span>
-                      {p.comparePrice && p.comparePrice > p.sellingPrice && (
-                        <span className="text-[11px] text-zinc-400 line-through">
-                          {formatPrice(p.comparePrice)}
+                    ) : (
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-base font-black text-pink-600 dark:text-pink-400">
+                          {formatPrice(p.sellingPrice)}
                         </span>
-                      )}
-                    </div>
+                        {p.comparePrice && p.comparePrice > p.sellingPrice && (
+                          <span className="text-[11px] text-zinc-400 line-through">
+                            {formatPrice(p.comparePrice)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
                 ))}
               </tr>
@@ -206,6 +215,11 @@ export const ComparePage: React.FC = () => {
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         متوفر ({p.stock} {p.unit})
                       </span>
+                    ) : p.allowBackorder ? (
+                      <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        متوفر حسب الطلب
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-rose-500 font-bold">
                         <XCircle className="w-3.5 h-3.5" />
@@ -248,14 +262,30 @@ export const ComparePage: React.FC = () => {
                 {comparedProducts.map((p) => (
                   <td key={p.id} className="p-4 border-r border-zinc-200 dark:border-zinc-800">
                     <div className="flex flex-col gap-2">
-                      <button
-                        onClick={() => addToCart(p, p.variants?.[0], 1)}
-                        disabled={p.stock <= 0 && !p.allowBackorder}
-                        className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 disabled:opacity-50 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-pink-600/15 transition"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        <span>أضف للسلة</span>
-                      </button>
+                      {isPriceOnRequest(p.sellingPrice) ? (
+                        <a
+                          href={buildPriceInquiryWhatsAppUrl(settings.whatsapp, {
+                            nameAr: p.nameAr,
+                            sku: p.sku,
+                            storeName: stores.find((s) => s.id === p.storeId)?.nameAr,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-l from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/15 transition"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>اسأل عن السعر</span>
+                        </a>
+                      ) : (
+                        <button
+                          onClick={() => addToCart(p, p.variants?.[0], 1)}
+                          disabled={p.stock <= 0 && !p.allowBackorder}
+                          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 disabled:opacity-50 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-pink-600/15 transition"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>أضف للسلة</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => setSelectedProductForModal(p)}
                         className="w-full py-2 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"

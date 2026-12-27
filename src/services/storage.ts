@@ -1015,7 +1015,9 @@ export class StorageService {
     if (!localStorage.getItem(KEYS.EXPENSES)) {
       setJSON(KEYS.EXPENSES, isSupabaseConfigured ? [] : INITIAL_EXPENSES);
     }
-    if (!localStorage.getItem(KEYS.USERS)) setJSON(KEYS.USERS, INITIAL_USERS);
+    if (!localStorage.getItem(KEYS.USERS)) {
+      setJSON(KEYS.USERS, isSupabaseConfigured ? [] : INITIAL_USERS);
+    }
     if (!localStorage.getItem(KEYS.SETTINGS)) setJSON(KEYS.SETTINGS, DEFAULT_SETTINGS);
     if (!localStorage.getItem(KEYS.ORDERS)) setJSON(KEYS.ORDERS, []);
     if (!localStorage.getItem(KEYS.INVOICES)) setJSON(KEYS.INVOICES, []);

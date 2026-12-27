@@ -54,26 +54,33 @@ const STORE_CODE_PREFIX: Record<StoreId, string> = {
 const FIELD_ALIASES: Record<string, string[]> = {
   nameAr: ['الاسم بالعربي', 'اسم المنتج', 'الاسم', 'المنتج', 'namear', 'name ar', 'name', 'product name', 'title'],
   nameEn: ['الاسم بالانجليزي', 'الاسم بالإنجليزي', 'اسم انجليزي', 'nameen', 'name en', 'english name'],
-  store: ['القسم', 'المتجر', 'اسم القسم', 'معرف القسم', 'كود القسم', 'store', 'storeid', 'store id', 'store_id', 'department'],
+  store: ['القسم', 'المتجر', 'اسم القسم', 'معرف القسم', 'كود القسم', 'باي فلتر', 'الفلتر', 'فلتر', 'store', 'storeid', 'store id', 'store_id', 'department'],
   category: ['التصنيف الفرعي', 'التصنيف', 'الفئة', 'النوع', 'category', 'categoryid', 'category id', 'category_id', 'subcategory'],
   sellingPrice: ['سعر البيع', 'السعر', 'سعر المنتج', 'sellingprice', 'selling price', 'price'],
   costPrice: ['سعر التكلفة', 'التكلفة', 'سعر الشراء', 'costprice', 'cost price', 'cost'],
   comparePrice: ['سعر المقارنة', 'السعر قبل الخصم', 'السعر السابق', 'السعر القديم', 'compareprice', 'compare price', 'old price'],
-  sku: ['sku', 'كود الصنف', 'الكود', 'رمز المنتج', 'رمز الصنف', 'كود المنتج'],
+  sku: ['sku', 'رقم المنتج', 'رقم الصنف', 'كود الصنف', 'الكود', 'رمز المنتج', 'رمز الصنف', 'كود المنتج'],
   barcode: ['الباركود', 'باركود', 'barcode', 'ean', 'upc'],
   brand: ['الماركة', 'العلامة التجارية', 'العلامة', 'البراند', 'brand'],
-  stock: ['المخزون', 'الكمية', 'الرصيد', 'العدد', 'stock', 'qty', 'quantity'],
+  stock: ['المخزون', 'الكمية', 'الكميه', 'الرصيد', 'العدد', 'stock', 'qty', 'quantity'],
   minStockThreshold: ['حد التنبيه', 'الحد الادنى', 'الحد الأدنى', 'حد الطلب', 'minstock', 'min stock', 'minstockthreshold'],
-  unit: ['الوحدة', 'unit'],
-  shortDescription: ['الوصف المختصر', 'نبذة', 'وصف قصير', 'shortdescription', 'short description'],
-  description: ['الوصف الكامل', 'الوصف', 'التفاصيل', 'description'],
+  unit: ['الوحدة', 'الوحده', 'unit'],
+  shortDescription: ['الوصف المختصر', 'نبذة', 'نبذه', 'وصف قصير', 'shortdescription', 'short description'],
+  description: ['الوصف الكامل', 'وصف المنتج', 'الوصف', 'التفاصيل', 'description'],
   tags: ['الوسوم', 'الكلمات المفتاحية', 'tags', 'keywords'],
-  status: ['الحالة', 'status'],
+  status: ['الحالة', 'الحاله', 'status'],
   featured: ['مميز', 'منتج مميز', 'featured'],
   bestseller: ['الاكثر مبيعا', 'الأكثر مبيعاً', 'اكثر مبيعا', 'bestseller', 'best seller'],
   isNew: ['جديد', 'منتج جديد', 'isnew', 'is new', 'new'],
-  mainImage: ['رابط الصورة', 'الصورة', 'صورة المنتج', 'mainimage', 'image', 'image url', 'imageurl'],
+  mainImage: ['رابط الصورة', 'الصورة', 'الصوره', 'صورة المنتج', 'mainimage', 'image', 'image url', 'imageurl'],
 };
+
+function cleanCellText(input: unknown): string {
+  return String(input ?? '')
+    .replace(/^['"`\s]+|['"`\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function normalizeKey(input: string): string {
   return String(input || '')
@@ -135,54 +142,135 @@ function parseTags(val: unknown): string[] {
     .filter(Boolean);
 }
 
-function resolveStoreId(raw: string, stores: Store[]): StoreId | null {
+function resolveStoreId(raw: string, stores: Store[], fallbackName = ''): StoreId | null {
   const norm = normalizeKey(raw);
-  if (!norm) return null;
+  const nameNorm = normalizeKey(fallbackName);
 
-  // 1. Exact ID or exact name match
-  for (const s of stores) {
+  const matchByKeywords = (text: string): StoreId | null => {
+    if (!text) return null;
+    // Electronic shisha / vape must be checked BEFORE coal shisha!
     if (
-      normalizeKey(s.id) === norm ||
-      normalizeKey(s.nameAr) === norm ||
-      normalizeKey(s.nameEn || '') === norm
+      text.includes('الكتروني') ||
+      text.includes('فيب') ||
+      text.includes('بود') ||
+      text.includes('سالت') ||
+      text.includes('سولت') ||
+      text.includes('كويل') ||
+      text.includes('سحبات') ||
+      text.includes('بف') ||
+      text.includes('دراج') ||
+      text.includes('اكسليم') ||
+      text.includes('كالبرن') ||
+      text.includes('vape') ||
+      text.includes('pod')
     ) {
-      return s.id;
+      return 'vape';
+    }
+    if (
+      text.includes('شيش') ||
+      text.includes('ارجيل') ||
+      text.includes('معسل') ||
+      text.includes('فحم') ||
+      text.includes('سجائر') ||
+      text.includes('مدواخ') ||
+      text.includes('دوخ') ||
+      text.includes('بيبات') ||
+      text.includes('بواري') ||
+      text.includes('hookah') ||
+      text.includes('shisha')
+    ) {
+      return 'shisha';
+    }
+    if (
+      text.includes('عطر') ||
+      text.includes('عطور') ||
+      text.includes('عود') ||
+      text.includes('بخور') ||
+      text.includes('مسك') ||
+      text.includes('دخون') ||
+      text.includes('perfume') ||
+      text.includes('oud')
+    ) {
+      return 'perfume';
+    }
+    if (
+      text.includes('ورد') ||
+      text.includes('زهر') ||
+      text.includes('زهور') ||
+      text.includes('مزهري') ||
+      text.includes('هدي') ||
+      text.includes('هداي') ||
+      text.includes('بوتيك') ||
+      text.includes('تحف') ||
+      text.includes('دبدوب') ||
+      text.includes('دباديب') ||
+      text.includes('ديكور') ||
+      text.includes('بكس') ||
+      text.includes('بوكس') ||
+      text.includes('اكواب') ||
+      text.includes('تنسيق') ||
+      text.includes('شمعدان') ||
+      text.includes('بلور') ||
+      text.includes('سلل') ||
+      text.includes('اغصان') ||
+      text.includes('رينج') ||
+      text.includes('flower') ||
+      text.includes('gift') ||
+      text.includes('boutique')
+    ) {
+      return 'boutique';
+    }
+    if (
+      text.includes('حيوان') ||
+      text.includes('اليف') ||
+      text.includes('قطط') ||
+      text.includes('قط') ||
+      text.includes('كلب') ||
+      text.includes('كلاب') ||
+      text.includes('بيتس') ||
+      text.includes('pet')
+    ) {
+      return 'pets';
+    }
+    return null;
+  };
+
+  if (norm) {
+    // 1. Exact ID or exact name match
+    for (const s of stores) {
+      if (
+        normalizeKey(s.id) === norm ||
+        normalizeKey(s.nameAr) === norm ||
+        normalizeKey(s.nameEn || '') === norm
+      ) {
+        return s.id;
+      }
+    }
+
+    // 2. Keyword match on filter/store text (prioritizes electronic shisha -> vape before shisha!)
+    const kw = matchByKeywords(norm);
+    if (kw) return kw;
+
+    // 3. Partial match against store names
+    for (const s of stores) {
+      const ar = normalizeKey(s.nameAr);
+      const en = normalizeKey(s.nameEn || '');
+      if ((ar && (ar.includes(norm) || norm.includes(ar))) || (en && (en.includes(norm) || norm.includes(en)))) {
+        return s.id;
+      }
     }
   }
 
-  // 2. Partial match against store names
-  for (const s of stores) {
-    const ar = normalizeKey(s.nameAr);
-    const en = normalizeKey(s.nameEn || '');
-    if ((ar && (ar.includes(norm) || norm.includes(ar))) || (en && (en.includes(norm) || norm.includes(en)))) {
-      return s.id;
-    }
-  }
-
-  // 3. Common Arabic/English keywords
-  if (norm.includes('شيش') || norm.includes('ارجيل') || norm.includes('معسل') || norm.includes('فحم') || norm.includes('hookah') || norm.includes('shisha')) {
-    return 'shisha';
-  }
-  if (norm.includes('فيب') || norm.includes('بود') || norm.includes('سالت') || norm.includes('كويل') || norm.includes('vape') || norm.includes('pod')) {
-    return 'vape';
-  }
-  if (norm.includes('عطر') || norm.includes('عطور') || norm.includes('عود') || norm.includes('بخور') || norm.includes('مسك') || norm.includes('perfume') || norm.includes('oud')) {
-    return 'perfume';
-  }
-  if (norm.includes('ورد') || norm.includes('زهر') || norm.includes('زهور') || norm.includes('هدي') || norm.includes('هداي') || norm.includes('بوتيك') || norm.includes('تحف') || norm.includes('flower') || norm.includes('gift') || norm.includes('boutique')) {
-    return 'boutique';
-  }
-  if (norm.includes('حيوان') || norm.includes('اليف') || norm.includes('قطط') || norm.includes('قط') || norm.includes('كلب') || norm.includes('كلاب') || norm.includes('بيتس') || norm.includes('pet')) {
-    return 'pets';
-  }
-
-  return null;
+  // 4. Fallback: infer store from product name when filter cell is blank
+  return matchByKeywords(nameNorm);
 }
 
 function resolveCategory(
   raw: string,
   storeId: StoreId,
-  categories: Category[]
+  categories: Category[],
+  productName = '',
+  rawFilter = ''
 ): { categoryId: string; matched: boolean } {
   const storeCats = categories.filter((c) => c.storeId === storeId);
   const norm = normalizeKey(raw);
@@ -202,6 +290,56 @@ function resolveCategory(
       return (ar && (ar.includes(norm) || norm.includes(ar))) || (en && (en.includes(norm) || norm.includes(en)));
     });
     if (partial) return { categoryId: partial.id, matched: true };
+  }
+
+  // Smart subcategory inference from filter + product name
+  const combined = normalizeKey(`${rawFilter} ${productName}`);
+  const pickById = (id: string) => storeCats.find((c) => c.id === id)?.id;
+
+  if (storeId === 'vape') {
+    if (combined.includes('فلاتر') || combined.includes('كويل') || combined.includes('رؤوس') || combined.includes('رؤس') || combined.includes('pnp') || combined.includes('gtx') || combined.includes('tpp') || combined.includes('زجاج')) {
+      return { categoryId: pickById('cat-vp-3') || storeCats[0]?.id || 'cat-vp-3', matched: true };
+    }
+    if (combined.includes('جهاز') || combined.includes('اجهز') || combined.includes('بطاريات')) {
+      return { categoryId: pickById('cat-vp-4') || storeCats[0]?.id || 'cat-vp-4', matched: true };
+    }
+    if (combined.includes('سحبات') || combined.includes('بف') || combined.includes('بود')) {
+      return { categoryId: pickById('cat-vp-1') || storeCats[0]?.id || 'cat-vp-1', matched: true };
+    }
+    return { categoryId: pickById('cat-vp-2') || storeCats[0]?.id || 'cat-vp-2', matched: true };
+  }
+
+  if (storeId === 'shisha') {
+    if (combined.includes('فحم') || combined.includes('قصدير') || combined.includes('غاز') || combined.includes('معسل')) {
+      return { categoryId: pickById('cat-sh-3') || storeCats[0]?.id || 'cat-sh-3', matched: true };
+    }
+    if (combined.includes('بواري') || combined.includes('راس') || combined.includes('رأس')) {
+      return { categoryId: pickById('cat-sh-2') || storeCats[0]?.id || 'cat-sh-2', matched: true };
+    }
+    if (combined.includes('بيب') || combined.includes('مدواخ') || combined.includes('دوخ') || combined.includes('قطن') || combined.includes('فلتر')) {
+      return { categoryId: pickById('cat-sh-4') || storeCats[0]?.id || 'cat-sh-4', matched: true };
+    }
+    return { categoryId: pickById('cat-sh-1') || storeCats[0]?.id || 'cat-sh-1', matched: true };
+  }
+
+  if (storeId === 'perfume') {
+    if (combined.includes('مسك')) return { categoryId: pickById('cat-pf-4') || storeCats[0]?.id || 'cat-pf-4', matched: true };
+    if (combined.includes('بخور') || combined.includes('دخون')) return { categoryId: pickById('cat-pf-3') || storeCats[0]?.id || 'cat-pf-3', matched: true };
+    if (combined.includes('عود')) return { categoryId: pickById('cat-pf-1') || storeCats[0]?.id || 'cat-pf-1', matched: true };
+    return { categoryId: pickById('cat-pf-2') || storeCats[0]?.id || 'cat-pf-2', matched: true };
+  }
+
+  if (storeId === 'boutique') {
+    if (combined.includes('ورد') || combined.includes('مزهري') || combined.includes('اغصان') || combined.includes('تنسيق') || combined.includes('ريش')) {
+      return { categoryId: pickById('cat-bq-1') || storeCats[0]?.id || 'cat-bq-1', matched: true };
+    }
+    if (combined.includes('بكس') || combined.includes('بوكس') || combined.includes('علب') || combined.includes('اكياس') || combined.includes('هدايا')) {
+      return { categoryId: pickById('cat-bq-2') || storeCats[0]?.id || 'cat-bq-2', matched: true };
+    }
+    if (combined.includes('تحف') || combined.includes('شمعدان') || combined.includes('بلور') || combined.includes('حوض') || combined.includes('سلل') || combined.includes('صندوق')) {
+      return { categoryId: pickById('cat-bq-3') || storeCats[0]?.id || 'cat-bq-3', matched: true };
+    }
+    return { categoryId: pickById('cat-bq-4') || storeCats[0]?.id || 'cat-bq-4', matched: true };
   }
 
   const fallback = storeCats[0]?.id || categories[0]?.id || `cat-${STORE_CODE_PREFIX[storeId].toLowerCase()}-1`;
@@ -257,6 +395,8 @@ export async function parseProductImportFile(
     categories: Category[];
     existingProducts: Product[];
     defaultBranchId?: string;
+    priceMultiplier?: number;
+    allowBackorderOnZeroStock?: boolean;
   }
 ): Promise<ProductImportSummary> {
   const buffer = await file.arrayBuffer();
@@ -267,15 +407,54 @@ export async function parseProductImportFile(
   }
 
   const sheet = workbook.Sheets[sheetName];
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
     defval: '',
     raw: true,
   });
 
-  // Skip completely empty rows
-  const nonEmptyRows = rawRows
-    .map((r, idx) => ({ raw: r, rowNumber: idx + 2 }))
-    .filter(({ raw }) => Object.values(raw).some((v) => String(v ?? '').trim() !== ''));
+  if (matrix.length === 0) {
+    throw new Error('الملف فارغ أو لا يحتوي على صفوف منتجات.');
+  }
+
+  // Auto-detect header row within the first 10 rows (handles sheets with a title banner or blank top rows)
+  const allAliases = new Set(
+    Object.values(FIELD_ALIASES)
+      .flat()
+      .map((a) => normalizeKey(a))
+  );
+  let headerRowIdx = 0;
+  let bestScore = -1;
+  const scanLimit = Math.min(matrix.length, 10);
+  for (let r = 0; r < scanLimit; r++) {
+    const rowCells = Array.isArray(matrix[r]) ? matrix[r] : [];
+    let score = 0;
+    for (const cell of rowCells) {
+      const k = normalizeKey(String(cell ?? ''));
+      if (k && allAliases.has(k)) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      headerRowIdx = r;
+    }
+  }
+
+  const headerCells = (Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : []).map((h, i) => {
+    const txt = String(h ?? '').trim();
+    return txt || `__col_${i}`;
+  });
+
+  const nonEmptyRows: Array<{ raw: Record<string, unknown>; rowNumber: number }> = [];
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const cells = Array.isArray(matrix[r]) ? matrix[r] : [];
+    const hasValue = cells.some((v) => String(v ?? '').trim() !== '');
+    if (!hasValue) continue;
+    const obj: Record<string, unknown> = {};
+    for (let c = 0; c < headerCells.length; c++) {
+      obj[headerCells[c]] = cells[c] ?? '';
+    }
+    nonEmptyRows.push({ raw: obj, rowNumber: r + 1 });
+  }
 
   if (nonEmptyRows.length === 0) {
     throw new Error('الملف فارغ أو لا يحتوي على صفوف منتجات بعد صف العناوين.');
@@ -292,29 +471,36 @@ export async function parseProductImportFile(
   const seenBarcodesInFile = new Set<string>();
   const nowIso = new Date().toISOString();
 
+  const priceMultiplier = context.priceMultiplier && context.priceMultiplier > 0 ? context.priceMultiplier : 1;
+  const allowBackorderOnZero = context.allowBackorderOnZeroStock ?? true;
+
   const rows: ProductImportRow[] = nonEmptyRows.map(({ raw, rowNumber }, idx) => {
     const f = mapRowHeaders(raw);
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    const nameAr = String(f.nameAr ?? '').trim();
-    const nameEn = String(f.nameEn ?? '').trim();
-    const rawStore = String(f.store ?? '').trim();
-    const rawCategory = String(f.category ?? '').trim();
-    const rawSku = String(f.sku ?? '').trim();
-    const rawBarcode = String(f.barcode ?? '').trim();
+    const nameAr = cleanCellText(f.nameAr);
+    const nameEn = cleanCellText(f.nameEn);
+    const rawStore = cleanCellText(f.store);
+    const rawCategory = cleanCellText(f.category);
+    const rawSkuInput = cleanCellText(f.sku);
+    const rawSku = rawSkuInput && /^\d+$/.test(rawSkuInput) ? `BSH-${rawSkuInput}` : rawSkuInput;
+    const rawBarcode = cleanCellText(f.barcode);
     const rawPrice = String(f.sellingPrice ?? '').trim();
-    const brand = String(f.brand ?? '').trim() || 'عالم الباشا';
-    const unit = String(f.unit ?? '').trim() || 'حبة';
-    const shortDescription = String(f.shortDescription ?? '').trim();
-    const description = String(f.description ?? '').trim();
-    const mainImageInput = String(f.mainImage ?? '').trim();
+    const brand = cleanCellText(f.brand) || 'عالم الباشا';
+    const unit = cleanCellText(f.unit) || 'حبة';
+    const shortDescription = cleanCellText(f.shortDescription);
+    let description = cleanCellText(f.description);
+    if (normalizeKey(description) === 'مكرر') {
+      description = '';
+    }
+    const mainImageInput = cleanCellText(f.mainImage);
 
     if (!nameAr) {
       errors.push('اسم المنتج بالعربي مطلوب');
     }
 
-    const storeId = resolveStoreId(rawStore, context.stores);
+    const storeId = resolveStoreId(rawStore, context.stores, nameAr);
     if (!storeId) {
       errors.push(rawStore ? `القسم غير معروف: "${rawStore}"` : 'القسم (المتجر) مطلوب');
     }
@@ -378,13 +564,13 @@ export async function parseProductImportFile(
       (skuKey ? existingBySku.get(skuKey) : undefined) ||
       (barcodeKey ? existingByBarcode.get(barcodeKey) : undefined);
 
-    const resolvedCat = resolveCategory(rawCategory, storeId, context.categories);
+    const resolvedCat = resolveCategory(rawCategory, storeId, context.categories, nameAr, rawStore);
     if (rawCategory && !resolvedCat.matched) {
-      warnings.push(`لم يُطابق التصنيف "${rawCategory}" — تم اختيار أول تصنيف في القسم تلقائياً`);
+      warnings.push(`لم يُطابق التصنيف "${rawCategory}" — تم اختيار أنسب تصنيف في القسم تلقائياً`);
     }
 
     const safeImage = isSafeImageUrl(mainImageInput) ? mainImageInput : '';
-    if (mainImageInput && !safeImage) {
+    if (mainImageInput && !safeImage && normalizeKey(mainImageInput) !== 'ملاحظه') {
       warnings.push('رابط الصورة غير صالح وتم تجاهله (يمكنك رفع الصورة يدوياً لاحقاً)');
     }
 
@@ -401,17 +587,28 @@ export async function parseProductImportFile(
     const finalSku = rawSku || existing?.sku || generateAutoSku(storeId, idx + 1);
     const finalBarcode = rawBarcode || existing?.barcode || generateAutoBarcode(idx + 1);
     const finalStock = stockRes.valid && !stockRes.empty ? Math.max(0, Math.round(stockRes.value)) : existing?.stock ?? 0;
-    const finalCost = costPriceRes.valid && !costPriceRes.empty ? Math.max(0, costPriceRes.value) : existing?.costPrice ?? 0;
+    const convertedSellingPrice =
+      sellingPriceRes.value > 0 ? Math.round(sellingPriceRes.value * priceMultiplier) : 0;
+    const finalCost =
+      costPriceRes.valid && !costPriceRes.empty
+        ? Math.max(0, Math.round(costPriceRes.value * priceMultiplier))
+        : existing?.costPrice ?? 0;
+    const convertedCompare =
+      comparePriceRes.valid && !comparePriceRes.empty
+        ? Math.round(comparePriceRes.value * priceMultiplier)
+        : 0;
     const finalCompare =
-      comparePriceRes.valid && !comparePriceRes.empty && comparePriceRes.value > sellingPriceRes.value
-        ? comparePriceRes.value
-        : existing?.comparePrice;
+      convertedCompare > convertedSellingPrice ? convertedCompare : existing?.comparePrice;
     const finalMinStock =
       minStockRes.valid && !minStockRes.empty ? Math.max(0, Math.round(minStockRes.value)) : existing?.minStockThreshold ?? 5;
 
     const tags = parseTags(f.tags);
-    const finalShort = shortDescription || existing?.shortDescription || nameAr;
+    const finalShort = shortDescription || (description ? description.slice(0, 140) : '') || existing?.shortDescription || nameAr;
     const finalDesc = description || existing?.description || finalShort;
+
+    if (convertedSellingPrice === 0) {
+      warnings.push('السعر 0 — سيظهر للعميل زر «اسأل عن السعر عبر واتساب»');
+    }
 
     const product: Product = {
       ...(existing || {}),
@@ -424,13 +621,15 @@ export async function parseProductImportFile(
       gallery: finalGallery,
       storeId,
       categoryId: resolvedCat.categoryId,
+      subCategoryId: rawStore || existing?.subCategoryId,
       brand: brand || existing?.brand || 'عالم الباشا',
       sku: finalSku,
       barcode: finalBarcode,
-      sellingPrice: sellingPriceRes.value,
+      sellingPrice: convertedSellingPrice,
       costPrice: finalCost,
       comparePrice: finalCompare,
       stock: finalStock,
+      allowBackorder: finalStock === 0 ? allowBackorderOnZero : existing?.allowBackorder ?? false,
       branchStock: context.defaultBranchId
         ? { ...(existing?.branchStock || {}), [context.defaultBranchId]: finalStock }
         : existing?.branchStock,
@@ -459,7 +658,7 @@ export async function parseProductImportFile(
       rawCategory,
       rawSku: finalSku,
       rawBarcode: finalBarcode,
-      rawPrice: String(sellingPriceRes.value),
+      rawPrice: convertedSellingPrice === 0 ? 'عند الاستفسار' : String(convertedSellingPrice),
     };
   });
 

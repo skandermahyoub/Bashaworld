@@ -8,6 +8,7 @@ import { Search, X, Package, ShoppingCart, Receipt, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { useAuth } from '../../context/AuthContext';
+import { isPriceOnRequest } from '../../utils/productPricing';
 
 export const GlobalSearchModal: React.FC = () => {
   const {
@@ -36,8 +37,10 @@ export const GlobalSearchModal: React.FC = () => {
           p.brand.toLowerCase().includes(q))
     );
 
-    const canSearchStaffOps = can('admin.access') || can('pos.access');
-    const orders = canSearchStaffOps
+    const canSearchAdminOrders = can('admin.access') && can('orders.view');
+    const canSearchAdminCustomers = can('admin.access') && can('customers.view');
+
+    const orders = canSearchAdminOrders
       ? StorageService.getOrders().filter(
           (o) =>
             o.orderNumber.toLowerCase().includes(q) ||
@@ -46,7 +49,7 @@ export const GlobalSearchModal: React.FC = () => {
         )
       : [];
 
-    const invoices = canSearchStaffOps
+    const invoices = canSearchAdminOrders
       ? StorageService.getInvoices().filter(
           (i) =>
             i.invoiceNumber.toLowerCase().includes(q) ||
@@ -55,7 +58,7 @@ export const GlobalSearchModal: React.FC = () => {
         )
       : [];
 
-    const customers = canSearchStaffOps
+    const customers = canSearchAdminCustomers
       ? StorageService.getCustomers().filter(
           (c) =>
             c.name.toLowerCase().includes(q) ||
@@ -151,10 +154,18 @@ export const GlobalSearchModal: React.FC = () => {
                             </div>
                           </div>
                           <div className="text-left">
-                            <p className="text-sm font-black text-pink-600 dark:text-pink-400">
-                              {formatPrice(p.sellingPrice)}
+                            {isPriceOnRequest(p.sellingPrice) ? (
+                              <p className="text-xs font-black text-emerald-600 dark:text-emerald-400">
+                                عند الاستفسار
+                              </p>
+                            ) : (
+                              <p className="text-sm font-black text-pink-600 dark:text-pink-400">
+                                {formatPrice(p.sellingPrice)}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              {p.stock > 0 ? `متوفر: ${p.stock}` : p.allowBackorder ? 'حسب الطلب' : 'نفدت الكمية'}
                             </p>
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">متوفر: {p.stock}</p>
                           </div>
                         </div>
                       ))}

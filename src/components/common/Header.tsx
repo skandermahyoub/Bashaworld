@@ -469,13 +469,17 @@ export const Header: React.FC = () => {
                   </div>
                 )}
 
-                {/* Supabase Identity & Auth Section */}
+                {/* Identity & Auth Section */}
                 <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
                   {isAuthenticated ? (
                     <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Shield className="w-4 h-4 text-pink-500 shrink-0" />
+                          {roleMeta ? (
+                            <Shield className="w-4 h-4 text-pink-500 shrink-0" />
+                          ) : (
+                            <User className="w-4 h-4 text-pink-500 shrink-0" />
+                          )}
                           <span className="text-xs font-black text-zinc-900 dark:text-white truncate">
                             {userProfile?.displayName || authUser?.displayName || 'مستخدم مسجل'}
                           </span>
@@ -495,7 +499,8 @@ export const Header: React.FC = () => {
                         {authUser?.email}
                       </p>
 
-                      {authUser?.uid && (
+                      {/* Only display UID block for staff profiles (not regular customers) */}
+                      {authUser?.uid && userProfile && (
                         <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800">
                           <span className="text-[10px] text-zinc-500 font-mono truncate">UID: {authUser.uid}</span>
                           <button
@@ -513,10 +518,16 @@ export const Header: React.FC = () => {
                       )}
 
                       {isProfileMissing && (
-                        <div className="p-2 rounded-lg bg-pink-500/10 border border-pink-500/30 text-[10px] text-pink-700 dark:text-pink-300 flex items-start gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                          <span>لم يُربط هذا الحساب بدور موظف بعد في الإدارة.</span>
-                        </div>
+                        <button
+                          onClick={() => {
+                            setIsDrawerOpen(false);
+                            setMainView('account');
+                          }}
+                          className="w-full py-2 px-3 rounded-xl bg-pink-500/10 hover:bg-pink-500/15 text-pink-600 dark:text-pink-400 border border-pink-500/20 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                        >
+                          <User className="w-3.5 h-3.5" />
+                          <span>إدارة حسابي وطلباتي</span>
+                        </button>
                       )}
 
                       {!isActive && userProfile && (
@@ -573,12 +584,22 @@ export const Header: React.FC = () => {
                       <button
                         onClick={() => {
                           setIsDrawerOpen(false);
-                          setMainView('admin');
+                          setMainView('account');
                         }}
                         className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-extrabold text-xs shadow-lg shadow-pink-600/20 flex items-center justify-center gap-2 transition"
                       >
                         <LogIn className="w-4 h-4" />
-                        <span>تسجيل دخول الإدارة / الموظفين</span>
+                        <span>تسجيل الدخول / إنشاء حساب</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          setMainView('admin');
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Shield className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>بوابة الموظفين والإدارة</span>
                       </button>
                     </div>
                   )}

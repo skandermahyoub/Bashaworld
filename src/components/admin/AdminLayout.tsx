@@ -351,6 +351,10 @@ export const AdminLayout: React.FC = () => {
   // Helper handlers
   const handleCreatePO = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!can('admin.access')) {
+      showToast({ type: 'error', title: 'غير مصرح لك بإصدار أوامر الشراء' });
+      return;
+    }
     const sup = suppliers.find(s => s.id === poSupplierId) || suppliers[0];
     const prod = products.find(p => p.id === poProductId) || products[0];
     if (!sup || !prod) return;
@@ -379,6 +383,10 @@ export const AdminLayout: React.FC = () => {
   };
 
   const handleReceivePO = (poId: string) => {
+    if (!can('admin.access')) {
+      showToast({ type: 'error', title: 'غير مصرح لك باستلام أوامر الشراء' });
+      return;
+    }
     StorageService.receivePurchaseOrder(poId, currentUser.name);
     refreshData();
     showToast({ type: 'success', title: 'تم استلام وتخزين أمر الشراء بنجاح' });

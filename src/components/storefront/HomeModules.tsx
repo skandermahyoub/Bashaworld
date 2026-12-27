@@ -42,6 +42,7 @@ import { StorageService } from '../../services/storage';
 import { MagazineArticle, Product, StoreId } from '../../types';
 import { ProductCard } from './ProductCard';
 import { getStoreTheme } from '../../utils/storeThemes';
+import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/productPricing';
 
 const getDeptIcon = (id: StoreId, className = 'w-5 h-5') => {
   const t = getStoreTheme(id);
@@ -375,8 +376,8 @@ export const PopularProductsSection: React.FC<{ onBrowseAll: () => void }> = ({ 
         .slice(0, 8);
     }
     if (activeTab === 'offers') {
-      const discounted = allProducts.filter((p) => p.comparePrice && p.comparePrice > p.sellingPrice);
-      return (discounted.length > 0 ? discounted : allProducts).slice(0, 8);
+      const discounted = allProducts.filter((p) => p.sellingPrice > 0 && p.comparePrice && p.comparePrice > p.sellingPrice);
+      return (discounted.length > 0 ? discounted : allProducts.filter((p) => p.sellingPrice > 0)).slice(0, 8);
     }
     const newest = allProducts.filter((p) => p.isNew);
     return (newest.length > 0 ? newest : allProducts).slice(0, 8);
@@ -651,7 +652,7 @@ export const PollsSection: React.FC = () => {
  * 6. Albasha Magazine / Blog + Rich Article Reader Modal with Linked Products
  * ========================================================================== */
 export const MagazineSection: React.FC = () => {
-  const { stores, refreshCounter, setSelectedProductForModal, addToCart, formatPrice } = useApp();
+  const { stores, settings, refreshCounter, setSelectedProductForModal, addToCart, formatPrice } = useApp();
   const [selectedDept, setSelectedDept] = useState<StoreId | 'all'>('all');
   const [activeArticle, setActiveArticle] = useState<MagazineArticle | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -669,9 +670,13 @@ export const MagazineSection: React.FC = () => {
   const allProducts = useMemo(() => StorageService.getProducts(), [refreshCounter]);
 
   const getLinkedProducts = (article: MagazineArticle): Product[] => {
-    return (article.relatedProductIds || [])
+    const explicit = (article.relatedProductIds || [])
       .map((id) => allProducts.find((p) => p.id === id))
       .filter((p): p is Product => Boolean(p));
+    if (explicit.length > 0) return explicit;
+    return allProducts
+      .filter((p) => p.storeId === article.storeId && p.status === 'active' && p.sellingPrice > 0)
+      .slice(0, 3);
   };
 
   return (
@@ -894,17 +899,33 @@ export const MagazineSection: React.FC = () => {
                                 {prod.nameAr}
                               </h4>
                               <span className="text-xs font-black text-pink-600 dark:text-pink-400">
-                                {formatPrice(prod.sellingPrice)}
+                                {isPriceOnRequest(prod.sellingPrice) ? 'السعر عند الاستفسار' : formatPrice(prod.sellingPrice)}
                               </span>
                             </div>
                           </div>
-                          <button
-                            onClick={() => addToCart(prod)}
-                            className="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            <span>أضف</span>
-                          </button>
+                          {isPriceOnRequest(prod.sellingPrice) ? (
+                            <a
+                              href={buildPriceInquiryWhatsAppUrl(settings.whatsapp, {
+                                nameAr: prod.nameAr,
+                                sku: prod.sku,
+                                storeName: stores.find((s) => s.id === prod.storeId)?.nameAr,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>واتساب</span>
+                            </a>
+                          ) : (
+                            <button
+                              onClick={() => addToCart(prod)}
+                              className="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>أضف</span>
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>

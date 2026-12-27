@@ -148,6 +148,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [comparePrice, setComparePrice] = useState<number>(0);
   const [stock, setStock] = useState<number>(20);
   const [minStockThreshold, setMinStockThreshold] = useState<number>(5);
+  const [allowBackorder, setAllowBackorder] = useState<boolean>(false);
 
   // Images: Main Product Image + Additional Gallery
   const [mainImage, setMainImage] = useState<string>('');
@@ -291,6 +292,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setComparePrice(activeProduct.comparePrice || 0);
       setStock(activeProduct.stock || 0);
       setMinStockThreshold(activeProduct.minStockThreshold || 5);
+      setAllowBackorder(Boolean(activeProduct.allowBackorder));
       setCustomAttributesValues(activeProduct.dynamicAttributes || {});
 
       if (activeProduct.variants && activeProduct.variants.length > 0) {
@@ -326,6 +328,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setComparePrice(0);
       setStock(20);
       setMinStockThreshold(5);
+      setAllowBackorder(false);
       setCustomAttributesValues({});
       setHasVariants(false);
       setVariantGroups([{ id: 'vg-1', name: 'الخيار', values: [] }]);
@@ -560,7 +563,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         comparePrice: comparePrice > 0 ? Number(comparePrice) : undefined,
         stock: totalStock,
         minStockThreshold: Number(minStockThreshold),
-        allowBackorder: activeProduct?.allowBackorder ?? false,
+        allowBackorder,
         storageLocation: activeProduct?.storageLocation || 'المستودع الرئيسي - عدن خور مكسر',
         unit: unit.trim() || 'حبة',
         status,
@@ -931,6 +934,26 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <option value="كيلوجرام">كيلوجرام</option>
                     </select>
                   </div>
+                </div>
+
+                {/* SAR Reference & Backorder Control */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allowBackorder}
+                      onChange={(e) => setAllowBackorder(e.target.checked)}
+                      className="w-4 h-4 rounded accent-pink-600"
+                    />
+                    <span className="text-xs font-bold text-zinc-200">
+                      متوفر حسب الطلب حتى عند صفر مخزون (للمنتجات غير المجرودة أو التحضير اليدوي)
+                    </span>
+                  </label>
+                  <span className="text-[11px] text-zinc-400">
+                    {sellingPrice > 0
+                      ? `المعادل التقريبي بالريال السعودي: ${(Math.round((sellingPrice / (settings.exchangeRates?.SAR || 430)) * 100) / 100).toLocaleString('ar-SA')} ر.س`
+                      : 'عند وضع السعر 0 سيظهر للعميل زر «اسأل عن السعر عبر واتساب»'}
+                  </span>
                 </div>
               </section>
 
