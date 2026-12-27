@@ -35,11 +35,11 @@ export interface ProductImportSummary {
 }
 
 const STORE_FALLBACK_IMAGES: Record<StoreId, string> = {
-  shisha: '/assets/images/store_shisha_luxury_1790188141619.jpg',
-  vape: '/assets/images/store_vape_modern_1790188151910.jpg',
-  perfume: '/assets/images/store_perfume_oud_1790188162019.jpg',
-  boutique: '/assets/images/store_boutique_gifts_1790188172111.jpg',
-  pets: '/assets/images/store_pets_luxury_1790188182688.jpg',
+  shisha: '/assets/images/store_shisha_royal_1798399589922.jpg',
+  vape: '/assets/images/store_vape_royal_1798399592488.jpg',
+  perfume: '/assets/images/store_perfume_royal_1798399592026.jpg',
+  boutique: '/assets/images/store_boutique_royal_1798399592973.jpg',
+  pets: '/assets/images/store_pets_royal_1798399593286.jpg',
 };
 
 const STORE_CODE_PREFIX: Record<StoreId, string> = {

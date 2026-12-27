@@ -402,11 +402,11 @@ export const HeroSlidesTab: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] text-zinc-400">صور سريعة جاهزة:</span>
                   {[
-                    { label: 'شيشة', url: '/assets/images/hero_albasha_luxury_1790188129193.jpg' },
-                    { label: 'فيب', url: '/assets/images/store_vape_modern_1790188151910.jpg' },
-                    { label: 'عطور', url: '/assets/images/store_perfume_oud_1790188162019.jpg' },
-                    { label: 'بوتيك', url: '/assets/images/store_boutique_gifts_1790188172111.jpg' },
-                    { label: 'حيوانات', url: '/assets/images/store_pets_luxury_1790188182688.jpg' },
+                    { label: 'شيشة', url: '/assets/images/store_shisha_royal_1798399589922.jpg' },
+                    { label: 'فيب', url: '/assets/images/store_vape_royal_1798399592488.jpg' },
+                    { label: 'عطور', url: '/assets/images/store_perfume_royal_1798399592026.jpg' },
+                    { label: 'بوتيك', url: '/assets/images/store_boutique_royal_1798399592973.jpg' },
+                    { label: 'حيوانات', url: '/assets/images/store_pets_royal_1798399593286.jpg' },
                   ].map((preset, pIdx) => (
                     <button
                       type="button"

@@ -11,6 +11,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Header } from './components/common/Header';
 import { FloatingSideDock } from './components/common/FloatingSideDock';
+import { RightStoresEdgeDrawer } from './components/common/RightStoresEdgeDrawer';
 import { ToastContainer } from './components/common/ToastContainer';
 import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 import { StorefrontHome } from './components/storefront/StorefrontHome';
@@ -411,6 +412,9 @@ const AppContent: React.FC = () => {
 
       {/* Floating Left-Edge Utility Dock (Theme + Currency + Search) */}
       <FloatingSideDock />
+
+      {/* Right-Edge Pull-Out Handle for Quick 5-Store Navigation */}
+      <RightStoresEdgeDrawer />
 
       {/* Main View Router */}
       <main className="flex-1 flex flex-col pt-16">

@@ -67,6 +67,19 @@ export const LEGACY_DEMO_PRODUCT_IDS: string[] = [
   'prod-bq-1', 'prod-bq-2', 'prod-bq-3', 'prod-bq-4', 'prod-bq-5',
 ];
 
+const UPGRADED_STORE_BANNERS: Record<string, string> = {
+  '/assets/images/store_shisha_luxury_1790188141619.jpg': '/assets/images/store_shisha_royal_1798399589922.jpg',
+  '/assets/images/store_vape_modern_1790188151910.jpg': '/assets/images/store_vape_royal_1798399592488.jpg',
+  '/assets/images/store_perfume_oud_1790188162019.jpg': '/assets/images/store_perfume_royal_1798399592026.jpg',
+  '/assets/images/store_boutique_gifts_1790188172111.jpg': '/assets/images/store_boutique_royal_1798399592973.jpg',
+  '/assets/images/store_pets_luxury_1790188182688.jpg': '/assets/images/store_pets_royal_1798399593286.jpg',
+};
+
+function upgradeBannerUrl(url: string | undefined): string {
+  if (!url) return '';
+  return UPGRADED_STORE_BANNERS[url] || url;
+}
+
 const KEYS = {
   STORES: 'albasha_stores_v1',
   CATEGORIES: 'albasha_categories_v1',
@@ -1142,7 +1155,7 @@ export class StorageService {
     const saved = getJSON<Partial<AppSettings> | null>(KEYS.SETTINGS, null);
     if (!saved) return DEFAULT_SETTINGS;
 
-    const isOldSaudi = saved.address?.includes('الرياض') || saved.currency === 'ر.س';
+    const isOldSaudi = saved.address?.includes('الرياض');
     const hasLegacyThreeSlides =
       Array.isArray(saved.heroSlides) &&
       saved.heroSlides.length === 3 &&
@@ -1164,10 +1177,14 @@ export class StorageService {
         saved.shippingZones && saved.shippingZones.length > 0
           ? saved.shippingZones
           : DEFAULT_SETTINGS.shippingZones,
-      heroSlides:
+      heroSlides: (
         saved.heroSlides && saved.heroSlides.length > 0 && !hasLegacyThreeSlides
           ? saved.heroSlides
-          : DEFAULT_SETTINGS.heroSlides,
+          : DEFAULT_SETTINGS.heroSlides || []
+      ).map((slide) => ({
+        ...slide,
+        image: upgradeBannerUrl(slide.image),
+      })),
       newsTickerItems:
         saved.newsTickerItems && saved.newsTickerItems.length > 0
           ? saved.newsTickerItems
@@ -1196,7 +1213,10 @@ export class StorageService {
 
   // Stores & Categories & Brands
   static getStores(): Store[] {
-    return getJSON<Store[]>(KEYS.STORES, INITIAL_STORES);
+    return getJSON<Store[]>(KEYS.STORES, INITIAL_STORES).map((s) => ({
+      ...s,
+      coverImage: upgradeBannerUrl(s.coverImage),
+    }));
   }
 
   static saveStores(stores: Store[]): void {
@@ -1568,7 +1588,16 @@ export class StorageService {
 
   // Products
   static getProducts(filter?: { storeId?: StoreId; categoryId?: string; search?: string }): Product[] {
-    let list = getJSON<Product[]>(KEYS.PRODUCTS, INITIAL_PRODUCTS);
+    let list = getJSON<Product[]>(KEYS.PRODUCTS, INITIAL_PRODUCTS).map((p) => {
+      const upgradedMain = upgradeBannerUrl(p.mainImage);
+      const hasOldGallery = Array.isArray(p.gallery) && p.gallery.some((url) => Boolean(UPGRADED_STORE_BANNERS[url]));
+      if (upgradedMain === p.mainImage && !hasOldGallery) return p;
+      return {
+        ...p,
+        mainImage: upgradedMain,
+        gallery: Array.isArray(p.gallery) ? p.gallery.map((url) => upgradeBannerUrl(url)) : p.gallery,
+      };
+    });
     if (filter) {
       if (filter.storeId) list = list.filter((p) => p.storeId === filter.storeId);
       if (filter.categoryId && filter.categoryId !== 'all') list = list.filter((p) => p.categoryId === filter.categoryId);
@@ -3604,7 +3633,10 @@ export class StorageService {
 
   // Offers (Synced to Supabase)
   static getOffers(): Offer[] {
-    return getJSON<Offer[]>(KEYS.OFFERS, isSupabaseConfigured ? [] : INITIAL_OFFERS);
+    return getJSON<Offer[]>(KEYS.OFFERS, isSupabaseConfigured ? [] : INITIAL_OFFERS).map((o) => ({
+      ...o,
+      bannerImage: o.bannerImage ? upgradeBannerUrl(o.bannerImage) : o.bannerImage,
+    }));
   }
 
   static saveOffer(offer: Offer): Offer {
@@ -3765,7 +3797,10 @@ export class StorageService {
 
   // Albasha Magazine / Blog Articles (Synced to Supabase)
   static getArticles(storeId?: StoreId): MagazineArticle[] {
-    const list = getJSON<MagazineArticle[]>(KEYS.ARTICLES, isSupabaseConfigured ? [] : INITIAL_ARTICLES);
+    const list = getJSON<MagazineArticle[]>(KEYS.ARTICLES, isSupabaseConfigured ? [] : INITIAL_ARTICLES).map((a) => ({
+      ...a,
+      coverImage: upgradeBannerUrl(a.coverImage),
+    }));
     if (storeId) return list.filter((a) => a.storeId === storeId);
     return list;
   }

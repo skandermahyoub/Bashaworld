@@ -27,11 +27,11 @@ import { Offer, StoreId } from '../../../types';
 const PRESET_BANNERS = [
   '/assets/images/hero_offers_royal_1797243674864.jpg',
   '/assets/images/hero_welcome_albasha_1797243673890.jpg',
-  '/assets/images/store_perfume_oud_1790188162019.jpg',
-  '/assets/images/store_vape_modern_1790188151910.jpg',
-  '/assets/images/store_shisha_luxury_1790188141619.jpg',
-  '/assets/images/store_boutique_gifts_1790188172111.jpg',
-  '/assets/images/store_pets_luxury_1790188182688.jpg',
+  '/assets/images/store_perfume_royal_1798399592026.jpg',
+  '/assets/images/store_vape_royal_1798399592488.jpg',
+  '/assets/images/store_shisha_royal_1798399589922.jpg',
+  '/assets/images/store_boutique_royal_1798399592973.jpg',
+  '/assets/images/store_pets_royal_1798399593286.jpg',
 ];
 
 export const OffersTab: React.FC = () => {
