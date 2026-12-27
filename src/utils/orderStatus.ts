@@ -83,3 +83,29 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
 export function getPaymentMethodLabel(method: string): string {
   return PAYMENT_METHOD_LABELS[method] || method;
 }
+
+export const CURRENT_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
+  'pending',
+  'confirmed',
+  'preparing',
+  'ready',
+  'assigned',
+  'out_for_delivery',
+]);
+
+export const PAST_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
+  'delivered',
+  'cancelled',
+  'returned',
+  'partially_returned',
+  'refunded',
+]);
+
+export function isPastOrderStatus(status: string): boolean {
+  return PAST_ORDER_STATUSES.has(status as OrderStatus);
+}
+
+export function isCurrentOrderStatus(status: string): boolean {
+  return !isPastOrderStatus(status);
+}
+

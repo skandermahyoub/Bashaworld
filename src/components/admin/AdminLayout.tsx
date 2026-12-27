@@ -62,6 +62,7 @@ import {
 import { ProductFormModal } from './ProductFormModal';
 import { ProductImportModal } from './ProductImportModal';
 import { BulkImageZipModal } from './BulkImageZipModal';
+import { MissingPhotosUrlModal } from './MissingPhotosUrlModal';
 import { HeroSlidesTab } from './tabs/HeroSlidesTab';
 import { WalletsTab } from './tabs/WalletsTab';
 import { ShippingTab } from './tabs/ShippingTab';
@@ -260,30 +261,39 @@ export const AdminLayout: React.FC = () => {
       );
     }
 
-    if (productsNeedingPhotosCount > 20) {
+    if (productsNeedingPhotosCount > 0) {
       return (
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-indigo-950/70 via-zinc-900 to-zinc-900 border border-indigo-500/40 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-indigo-950/70 via-zinc-900 to-zinc-900 border border-indigo-500/40 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
               <ImageIcon className="w-5 h-5" />
             </div>
             <div className="space-y-1">
               <h3 className="text-sm sm:text-base font-black text-white">
-                رفع صور المنتجات تلقائياً من ملفات ZIP
+                لديك {productsNeedingPhotosCount} منتجاً بانتظار صوره الحقيقية
               </h3>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                لديك {productsNeedingPhotosCount} منتجاً بانتظار صوره الحقيقية — اختر ملفات الصور المرقمة (ZIP) وسيربطها النظام بكل منتج ويضغطها ويرفعها تلقائياً.
+                يمكنك رفع ملفات ZIP للصور، أو نسخ قائمة المنتجات بلا صور ولصق روابط صورها مباشرةً دون المساس بأي صورة مرفوعة.
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => setIsBulkImageZipModalOpen(true)}
-            className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition shrink-0"
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>رفع صور المنتجات (ZIP)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={() => setIsMissingPhotosModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-600/20 transition"
+            >
+              <Copy className="w-4 h-4" />
+              <span>قائمة بلا صور / روابط ({productsNeedingPhotosCount})</span>
+            </button>
+            <button
+              onClick={() => setIsBulkImageZipModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 transition"
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>رفع صور (ZIP)</span>
+            </button>
+          </div>
         </div>
       );
     }
@@ -353,6 +363,7 @@ export const AdminLayout: React.FC = () => {
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [isImportProductsModalOpen, setIsImportProductsModalOpen] = useState(false);
   const [isBulkImageZipModalOpen, setIsBulkImageZipModalOpen] = useState(false);
+  const [isMissingPhotosModalOpen, setIsMissingPhotosModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // New Purchase Order Modal state
@@ -1277,6 +1288,15 @@ export const AdminLayout: React.FC = () => {
                   )}
                   {can('products.create') && (
                     <button
+                      onClick={() => setIsMissingPhotosModalOpen(true)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/40 text-amber-300 font-bold text-xs transition"
+                    >
+                      <Copy className="w-4 h-4" />
+                      <span>بلا صور ({productsNeedingPhotosCount})</span>
+                    </button>
+                  )}
+                  {can('products.create') && (
+                    <button
                       onClick={() => {
                         setEditingProduct(null);
                         setIsNewProductModalOpen(true);
@@ -1853,6 +1873,25 @@ export const AdminLayout: React.FC = () => {
             type: 'success',
             title: `تم تحديث صور ${updatedProducts} منتجاً بنجاح!`,
             message: `تم ضغط ورفع ${uploadedImages} صورة وربطها بمنتجاتها تلقائياً.`,
+          });
+        }}
+      />
+
+      {/* Missing Photos Exporter & Bulk Image URL Importer */}
+      <MissingPhotosUrlModal
+        isOpen={isMissingPhotosModalOpen}
+        onClose={() => setIsMissingPhotosModalOpen(false)}
+        allProducts={allProductsUnfiltered}
+        actorName={userProfile?.displayName || currentUser.name}
+        onSuccess={({ updated, skippedHasPhoto }) => {
+          refreshData();
+          showToast({
+            type: 'success',
+            title: `تم حفظ صور ${updated} منتجاً بنجاح!`,
+            message:
+              skippedHasPhoto > 0
+                ? `وتم تخطي ${skippedHasPhoto} منتجاً لأنها تملك صوراً حقيقية مسبقاً.`
+                : 'تم ربط الروابط بالمنتجات ومزامنتها مع الموقع.',
           });
         }}
       />

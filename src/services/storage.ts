@@ -118,6 +118,7 @@ const KEYS = {
   ARTICLES: 'albasha_articles_v1',
   COMPARE: 'albasha_compare_v1',
   PENDING_SYNC_QUEUE: 'albasha_pending_sync_v1',
+  TRACKED_ORDERS: 'albasha_tracked_orders_v1',
   CLOUD_BOOTSTRAPPED: 'albasha_cloud_bootstrapped_v1',
 };
 
@@ -463,6 +464,7 @@ export class StorageService {
       KEYS.COUPONS,
       KEYS.PROCESSED_OPS,
       KEYS.PENDING_SYNC_QUEUE,
+      KEYS.TRACKED_ORDERS,
       'albasha_customer_phone_v1',
     ];
     for (const key of sensitiveKeys) {
@@ -1588,16 +1590,7 @@ export class StorageService {
 
   // Products
   static getProducts(filter?: { storeId?: StoreId; categoryId?: string; search?: string }): Product[] {
-    let list = getJSON<Product[]>(KEYS.PRODUCTS, INITIAL_PRODUCTS).map((p) => {
-      const upgradedMain = upgradeBannerUrl(p.mainImage);
-      const hasOldGallery = Array.isArray(p.gallery) && p.gallery.some((url) => Boolean(UPGRADED_STORE_BANNERS[url]));
-      if (upgradedMain === p.mainImage && !hasOldGallery) return p;
-      return {
-        ...p,
-        mainImage: upgradedMain,
-        gallery: Array.isArray(p.gallery) ? p.gallery.map((url) => upgradeBannerUrl(url)) : p.gallery,
-      };
-    });
+    let list = getJSON<Product[]>(KEYS.PRODUCTS, INITIAL_PRODUCTS);
     if (filter) {
       if (filter.storeId) list = list.filter((p) => p.storeId === filter.storeId);
       if (filter.categoryId && filter.categoryId !== 'all') list = list.filter((p) => p.categoryId === filter.categoryId);
@@ -1822,19 +1815,24 @@ export class StorageService {
     const nowIso = new Date().toISOString();
     const demoSet = new Set(LEGACY_DEMO_PRODUCT_IDS);
 
-    const preparedDocs: Product[] = REAL_PRODUCTS_CATALOG.map((p) => ({
-      ...p,
-      updatedAt: nowIso,
-    }));
+    const isRealUploadedPhoto = (url?: string): boolean => {
+      if (!url || typeof url !== 'string') return false;
+      const trimmed = url.trim();
+      return trimmed.length > 0 && !trimmed.startsWith('/assets/images/store_');
+    };
 
-    const cloudRows = preparedDocs.map((p) => ({
-      id: p.id,
-      store_id: p.storeId,
-      status: p.status || 'active',
-      stock: p.stock ?? 0,
-      data: sanitizeForCloud(p),
-      updated_at: nowIso,
-    }));
+    const existingPhotosById = new Map<string, { mainImage: string; gallery: string[] }>();
+    for (const p of this.getProducts()) {
+      const realGallery = Array.isArray(p.gallery) ? p.gallery.filter((u) => isRealUploadedPhoto(u)) : [];
+      if (isRealUploadedPhoto(p.mainImage) || realGallery.length > 0) {
+        existingPhotosById.set(p.id, {
+          mainImage: isRealUploadedPhoto(p.mainImage) ? p.mainImage : realGallery[0],
+          gallery: realGallery.length > 0 ? realGallery : [p.mainImage],
+        });
+      }
+    }
+
+    let preparedDocs: Product[] = [];
 
     if (supabase && isSupabaseConfigured) {
       try {
@@ -1847,6 +1845,45 @@ export class StorageService {
             error: 'يرجى تسجيل الدخول بحساب المالك أو المدير أولاً لحفظ المنتجات في قاعدة البيانات.',
           };
         }
+
+        // Preserve any real uploaded product photos already stored in Supabase; never overwrite blindly
+        const existingCloudRes = await cloudFetchDataList<Product>('products', 2000);
+        if (!existingCloudRes.ok) {
+          return {
+            ok: false,
+            count: 0,
+            removedDemo: 0,
+            error: 'تعذر قراءة المنتجات الحالية لحماية صورك المرفوعة. أعد المحاولة بعد التحقق من الاتصال.',
+          };
+        }
+        for (const cp of existingCloudRes.items) {
+          const realGallery = Array.isArray(cp.gallery) ? cp.gallery.filter((u) => isRealUploadedPhoto(u)) : [];
+          if (isRealUploadedPhoto(cp.mainImage) || realGallery.length > 0) {
+            existingPhotosById.set(cp.id, {
+              mainImage: isRealUploadedPhoto(cp.mainImage) ? cp.mainImage : realGallery[0],
+              gallery: realGallery.length > 0 ? realGallery : [cp.mainImage],
+            });
+          }
+        }
+
+        preparedDocs = REAL_PRODUCTS_CATALOG.map((p) => {
+          const savedPhotos = existingPhotosById.get(p.id);
+          return {
+            ...p,
+            mainImage: savedPhotos ? savedPhotos.mainImage : p.mainImage,
+            gallery: savedPhotos ? savedPhotos.gallery : p.gallery,
+            updatedAt: nowIso,
+          };
+        });
+
+        const cloudRows = preparedDocs.map((p) => ({
+          id: p.id,
+          store_id: p.storeId,
+          status: p.status || 'active',
+          stock: p.stock ?? 0,
+          data: sanitizeForCloud(p),
+          updated_at: nowIso,
+        }));
 
         // 1. Delete legacy 20 demo items cleanly
         const delRes = await supabase
@@ -1887,8 +1924,19 @@ export class StorageService {
           error: err instanceof Error ? err.message : 'تعذر الاتصال بقاعدة البيانات حالياً.',
         };
       }
-    } else if (onProgress) {
-      onProgress(total, total);
+    } else {
+      preparedDocs = REAL_PRODUCTS_CATALOG.map((p) => {
+        const savedPhotos = existingPhotosById.get(p.id);
+        return {
+          ...p,
+          mainImage: savedPhotos ? savedPhotos.mainImage : p.mainImage,
+          gallery: savedPhotos ? savedPhotos.gallery : p.gallery,
+          updatedAt: nowIso,
+        };
+      });
+      if (onProgress) {
+        onProgress(total, total);
+      }
     }
 
     // 3. Update local cache cleanly (remove 20 old demo items, keep Pets & custom items, upsert 374)
@@ -1908,6 +1956,153 @@ export class StorageService {
     );
 
     return { ok: true, count: total, removedDemo };
+  }
+
+  /**
+   * Safely applies validated external image URLs (https/http) to products matched
+   * by id or sku. By default, skips products that already have real uploaded photos
+   * so existing Supabase Storage photos can never be accidentally overwritten.
+   */
+  static async bulkUpdateProductImages(
+    updates: Array<{ id?: string; sku?: string; imageUrl: string }>,
+    actorName = 'المالك',
+    overwriteExisting = false
+  ): Promise<{
+    ok: boolean;
+    updated: number;
+    skippedHasPhoto: number;
+    notFound: number;
+    error?: string;
+  }> {
+    const isRealPhoto = (url?: string): boolean => {
+      if (!url || typeof url !== 'string') return false;
+      const trimmed = url.trim();
+      return trimmed.length > 0 && !trimmed.startsWith('/assets/images/store_');
+    };
+
+    const isSafeHttpUrl = (url?: string): boolean => {
+      if (!url || typeof url !== 'string') return false;
+      try {
+        const parsed = new URL(url.trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    };
+
+    const products = this.getProducts();
+    const byId = new Map<string, number>();
+    const bySku = new Map<string, number>();
+    products.forEach((p, idx) => {
+      byId.set(p.id.trim().toLowerCase(), idx);
+      if (p.sku) bySku.set(p.sku.trim().toLowerCase(), idx);
+    });
+
+    const nowIso = new Date().toISOString();
+    const changedProducts: Product[] = [];
+    const seenIdx = new Set<number>();
+    let skippedHasPhoto = 0;
+    let notFound = 0;
+
+    for (const item of updates) {
+      const cleanUrl = (item.imageUrl || '').trim();
+      if (!isSafeHttpUrl(cleanUrl)) continue;
+
+      let idx: number | undefined;
+      if (item.id) idx = byId.get(item.id.trim().toLowerCase());
+      if (idx === undefined && item.sku) idx = bySku.get(item.sku.trim().toLowerCase());
+      if (idx === undefined) {
+        notFound += 1;
+        continue;
+      }
+      if (seenIdx.has(idx)) continue;
+      seenIdx.add(idx);
+
+      const current = products[idx];
+      if (!overwriteExisting && isRealPhoto(current.mainImage)) {
+        skippedHasPhoto += 1;
+        continue;
+      }
+
+      const existingRealGallery = Array.isArray(current.gallery)
+        ? current.gallery.filter((u) => isRealPhoto(u))
+        : [];
+      const nextGallery = overwriteExisting
+        ? [cleanUrl]
+        : Array.from(new Set([cleanUrl, ...existingRealGallery]));
+
+      const nextProduct: Product = {
+        ...current,
+        mainImage: cleanUrl,
+        gallery: nextGallery,
+        updatedAt: nowIso,
+      };
+      products[idx] = nextProduct;
+      changedProducts.push(nextProduct);
+    }
+
+    if (changedProducts.length === 0) {
+      return { ok: true, updated: 0, skippedHasPhoto, notFound };
+    }
+
+    if (supabase && isSupabaseConfigured) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session?.user) {
+          return {
+            ok: false,
+            updated: 0,
+            skippedHasPhoto,
+            notFound,
+            error: 'يرجى تسجيل الدخول بحساب المالك أو المدير أولاً لحفظ الصور في قاعدة البيانات.',
+          };
+        }
+
+        const cloudRows = changedProducts.map((p) => ({
+          id: p.id,
+          store_id: p.storeId,
+          status: p.status || 'active',
+          stock: p.stock ?? 0,
+          data: sanitizeForCloud(p),
+          updated_at: nowIso,
+        }));
+
+        const chunkSize = 50;
+        for (let i = 0; i < cloudRows.length; i += chunkSize) {
+          const chunk = cloudRows.slice(i, i + chunkSize);
+          const upRes = await supabase.from('products').upsert(chunk);
+          if (upRes.error) {
+            return {
+              ok: false,
+              updated: i,
+              skippedHasPhoto,
+              notFound,
+              error: `تعذر حفظ الدفعة في Supabase: ${upRes.error.message}`,
+            };
+          }
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          updated: 0,
+          skippedHasPhoto,
+          notFound,
+          error: err instanceof Error ? err.message : 'تعذر الاتصال بقاعدة البيانات حالياً.',
+        };
+      }
+    }
+
+    setJSON(KEYS.PRODUCTS, products);
+    this.logAudit(
+      actorName,
+      'Admin',
+      'إضافة روابط صور جماعية للمنتجات',
+      `تم تحديث صور ${changedProducts.length} منتجاً`,
+      `متخطى (لها صور): ${skippedHasPhoto}`,
+      `محدّث: ${changedProducts.length}`
+    );
+
+    return { ok: true, updated: changedProducts.length, skippedHasPhoto, notFound };
   }
 
   static duplicateProduct(productId: string, actorName = 'المدير'): Product | null {
@@ -2235,6 +2430,114 @@ export class StorageService {
     return this.getOrders().filter((o) => o.customerPhone.replace(/\D/g, '').endsWith(clean.slice(-7)));
   }
 
+  static getTrackedOrders(): Order[] {
+    return getJSON<Order[]>(KEYS.TRACKED_ORDERS, []);
+  }
+
+  static saveTrackedOrderSnapshot(order: Order): void {
+    const list = this.getTrackedOrders();
+    const upperNum = (order.orderNumber || '').trim().toUpperCase();
+    const idx = list.findIndex((o) => (o.orderNumber || '').trim().toUpperCase() === upperNum || o.id === order.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...order };
+    } else {
+      list.unshift(order);
+    }
+    setJSON(KEYS.TRACKED_ORDERS, list.slice(0, 60));
+  }
+
+  static getSavedCustomerPhone(): string {
+    try {
+      return localStorage.getItem('albasha_customer_phone_v1') || '';
+    } catch {
+      return '';
+    }
+  }
+
+  static saveCustomerPhone(phone: string): void {
+    const clean = phone.trim();
+    if (clean.replace(/\D/g, '').length < 4) return;
+    try {
+      localStorage.setItem('albasha_customer_phone_v1', clean);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  /**
+   * Returns deduplicated customer-visible orders for this device (newest first):
+   * combines orders placed on / added to this device (TRACKED_ORDERS) and local
+   * ORDERS matching the saved customer phone (or all local guest orders when no
+   * phone filter is saved).
+   */
+  static getCustomerTrackableOrders(filterPhone?: string): Order[] {
+    const tracked = this.getTrackedOrders();
+    const localOrders = this.getOrders();
+    const cleanFilter = (filterPhone ?? '').replace(/\D/g, '');
+
+    const matchPhone = (order: Order): boolean => {
+      if (cleanFilter.length < 4) return true;
+      const ordDigits = (order.customerPhone || '').replace(/\D/g, '');
+      if (ordDigits.length < 4) return false;
+      const tailLen = Math.min(7, cleanFilter.length, ordDigits.length);
+      return ordDigits.endsWith(cleanFilter.slice(-tailLen));
+    };
+
+    const byNumber = new Map<string, Order>();
+
+    // Tracked orders explicitly placed or added on this device
+    for (const o of tracked) {
+      const key = (o.orderNumber || o.id).toUpperCase();
+      if (cleanFilter.length >= 4 && !matchPhone(o)) continue;
+      byNumber.set(key, o);
+    }
+
+    // Merge matching local orders (gives full item details if present locally)
+    for (const o of localOrders) {
+      if (!matchPhone(o)) continue;
+      const key = (o.orderNumber || o.id).toUpperCase();
+      const existing = byNumber.get(key);
+      if (!existing || new Date(o.updatedAt).getTime() >= new Date(existing.updatedAt).getTime()) {
+        byNumber.set(key, existing ? { ...existing, ...o } : o);
+      }
+    }
+
+    return Array.from(byNumber.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  static async refreshTrackedOrders(orders: Order[]): Promise<Order[]> {
+    if (!supabase || !isSupabaseConfigured || orders.length === 0) return orders;
+    const targets = orders.slice(0, 12);
+    const updatedMap = new Map<string, Order>();
+
+    await Promise.all(
+      targets.map(async (ord) => {
+        try {
+          const fresh = await this.trackOrder(ord.orderNumber, ord.customerPhone);
+          if (fresh) {
+            const merged: Order = {
+              ...ord,
+              status: fresh.status,
+              paymentStatus: fresh.paymentStatus,
+              paymentVerificationStatus: fresh.paymentVerificationStatus,
+              timeline: fresh.timeline && fresh.timeline.length > 0 ? fresh.timeline : ord.timeline,
+              updatedAt: fresh.updatedAt || ord.updatedAt,
+            };
+            updatedMap.set((ord.orderNumber || ord.id).toUpperCase(), merged);
+            this.saveTrackedOrderSnapshot(merged);
+          }
+        } catch {
+          // Keep cached copy if single order lookup fails
+        }
+      })
+    );
+
+    if (updatedMap.size === 0) return orders;
+    return orders.map((ord) => updatedMap.get((ord.orderNumber || ord.id).toUpperCase()) || ord);
+  }
+
   static async trackOrder(orderNumber: string, phone: string): Promise<Order | null> {
     const cleanNum = orderNumber.trim().toUpperCase();
     const cleanPhone = phone.replace(/\D/g, '');
@@ -2410,6 +2713,8 @@ export class StorageService {
         orders.unshift(order);
       }
       setJSON(KEYS.ORDERS, orders);
+      this.saveTrackedOrderSnapshot(order);
+      if (order.customerPhone) this.saveCustomerPhone(order.customerPhone);
 
       // Update local product stock snapshot to match server-side deduction immediately
       const products = this.getProducts();
@@ -2556,6 +2861,8 @@ export class StorageService {
 
     orders.unshift(order);
     setJSON(KEYS.ORDERS, orders);
+    this.saveTrackedOrderSnapshot(order);
+    if (order.customerPhone) this.saveCustomerPhone(order.customerPhone);
 
     const orderRow = {
       id: order.id,
