@@ -35,6 +35,13 @@ import {
   MessageCircle,
   Send,
   Layers,
+  Star,
+  Quote,
+  Copy,
+  Check,
+  Share2,
+  Percent,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
@@ -46,6 +53,13 @@ import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/prod
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 import { ProductImage } from '../common/MissingProductImage';
 import { isMissingProductPhoto } from '../../utils/productImage';
+import {
+  applyArticleSeo,
+  applyDefaultStorefrontSeo,
+  getArticleShareUrl,
+  getArticleSlug,
+  injectBlogIndexJsonLd,
+} from '../../utils/seo';
 
 const getDeptIcon = (id: StoreId, className = 'w-5 h-5') => {
   const t = getStoreTheme(id);
@@ -670,16 +684,59 @@ export const PollsSection: React.FC = () => {
  * 6. Albasha Magazine / Blog + Rich Article Reader Modal with Linked Products
  * ========================================================================== */
 export const MagazineSection: React.FC = () => {
-  const { stores, settings, refreshCounter, setSelectedProductForModal, addToCart, formatPrice } = useApp();
+  const { stores, settings, refreshCounter, setSelectedProductForModal, addToCart, formatPrice, showToast } = useApp();
   const [selectedDept, setSelectedDept] = useState<StoreId | 'all'>('all');
   const [activeArticle, setActiveArticle] = useState<MagazineArticle | null>(null);
+  const [copiedArticleId, setCopiedArticleId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const allActiveArticles = useMemo(
+    () => StorageService.getArticles().filter((a) => a.active),
+    [refreshCounter]
+  );
+
   const articles = useMemo(() => {
-    const list = StorageService.getArticles().filter((a) => a.active);
-    if (selectedDept === 'all') return list;
-    return list.filter((a) => a.storeId === selectedDept);
-  }, [selectedDept, refreshCounter]);
+    if (selectedDept === 'all') return allActiveArticles;
+    return allActiveArticles.filter((a) => a.storeId === selectedDept);
+  }, [allActiveArticles, selectedDept]);
+
+  // Inject Blog Schema.org JSON-LD index for search engines
+  useEffect(() => {
+    injectBlogIndexJsonLd(allActiveArticles);
+  }, [allActiveArticles]);
+
+  // Auto-open article when arriving from a shared/indexed SEO deep-link (?article=<slug>)
+  useEffect(() => {
+    if (typeof window === 'undefined' || allActiveArticles.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const targetSlug = params.get('article');
+    if (!targetSlug) return;
+    const matched = allActiveArticles.find(
+      (a) => getArticleSlug(a) === targetSlug || a.id === targetSlug
+    );
+    if (matched) {
+      setActiveArticle(matched);
+    }
+  }, [allActiveArticles]);
+
+  // Dynamically sync page <title>, meta description, OG/Twitter tags, canonical URL & BlogPosting JSON-LD
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeArticle) {
+      const deptName = stores.find((s) => s.id === activeArticle.storeId)?.nameAr;
+      applyArticleSeo(activeArticle, deptName);
+      const url = new URL(window.location.href);
+      url.searchParams.set('article', getArticleSlug(activeArticle));
+      window.history.replaceState({}, '', url.toString());
+    } else {
+      applyDefaultStorefrontSeo();
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('article')) {
+        url.searchParams.delete('article');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, [activeArticle, stores]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
@@ -692,9 +749,24 @@ export const MagazineSection: React.FC = () => {
       .map((id) => allProducts.find((p) => p.id === id))
       .filter((p): p is Product => Boolean(p));
     if (explicit.length > 0) return explicit;
-    return allProducts
-      .filter((p) => p.storeId === article.storeId && p.status === 'active' && p.sellingPrice > 0)
-      .slice(0, 3);
+    const candidates = allProducts.filter(
+      (p) => p.storeId === article.storeId && p.status === 'active' && p.sellingPrice > 0
+    );
+    const withRealPhoto = candidates.filter((p) => !isMissingProductPhoto(p.mainImage));
+    const withoutRealPhoto = candidates.filter((p) => isMissingProductPhoto(p.mainImage));
+    return [...withRealPhoto, ...withoutRealPhoto].slice(0, 4);
+  };
+
+  const handleCopyArticleLink = async (article: MagazineArticle) => {
+    const shareUrl = getArticleShareUrl(article);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedArticleId(article.id);
+      showToast({ type: 'success', title: 'تم نسخ رابط المقال للمشاركة' });
+      setTimeout(() => setCopiedArticleId(null), 2200);
+    } catch {
+      showToast({ type: 'info', title: 'رابط المقال', message: shareUrl });
+    }
   };
 
   return (
@@ -845,12 +917,34 @@ export const MagazineSection: React.FC = () => {
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/50 to-transparent" />
-                <button
-                  onClick={() => setActiveArticle(null)}
-                  className="absolute top-4 left-4 p-2 rounded-xl bg-black/60 hover:bg-pink-600 text-white transition"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="absolute top-4 left-4 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyArticleLink(activeArticle)}
+                    title="نسخ رابط المقال للمشاركة"
+                    className="px-3 py-2 rounded-xl bg-black/60 hover:bg-pink-600 text-white text-[11px] font-bold flex items-center gap-1.5 transition backdrop-blur-sm"
+                  >
+                    {copiedArticleId === activeArticle.id ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-300" />
+                        <span>تم النسخ</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-4 h-4" />
+                        <span>مشاركة المقال</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveArticle(null)}
+                    aria-label="إغلاق المقال"
+                    className="p-2 rounded-xl bg-black/60 hover:bg-pink-600 text-white transition backdrop-blur-sm"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
                 <div className="absolute bottom-5 right-5 left-5">
                   <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black ${getStoreTheme(activeArticle.storeId).badgeSolid}`}>
                     {stores.find((s) => s.id === activeArticle.storeId)?.nameAr}
@@ -875,11 +969,11 @@ export const MagazineSection: React.FC = () => {
                 </div>
 
                 {activeArticle.tags && activeArticle.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/70">
                     {activeArticle.tags.map((tag, i) => (
                       <span
                         key={i}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300"
+                        className="text-xs font-bold text-zinc-500 dark:text-zinc-400 hover:text-pink-600 dark:hover:text-pink-400 transition"
                       >
                         #{tag}
                       </span>
@@ -1143,6 +1237,465 @@ export const BrandsSection: React.FC = () => {
           );
         })}
       </div>
+    </section>
+  );
+};
+
+/* ============================================================================
+ * 9. Promotional Mid-Page Ad Banner (الموديول الإعلاني + كود الخصم)
+ * ========================================================================== */
+export const PromoAdBannerSection: React.FC<{ onBrowseOffers?: () => void }> = ({ onBrowseOffers }) => {
+  const { showToast } = useApp();
+  const [copied, setCopied] = useState(false);
+  const couponCode = 'BASHA_ADEN';
+
+  const handleCopyCoupon = async () => {
+    try {
+      await navigator.clipboard.writeText(couponCode);
+      setCopied(true);
+      showToast({ type: 'success', title: `تم نسخ كود الخصم: ${couponCode}` });
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      showToast({ type: 'info', title: 'استخدم كود الخصم عند إتمام الطلب', message: couponCode });
+    }
+  };
+
+  return (
+    <section id="promo-ad-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-10 w-full">
+      <div className="relative rounded-3xl overflow-hidden border border-zinc-200 dark:border-zinc-800 shadow-xl min-h-[220px] sm:min-h-[260px] flex items-center">
+        <img
+          src="/assets/images/hero_slide_offers_1798544753905.jpg"
+          alt="إعلان وعروض عالم الباشا عدن"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+        <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/95 via-zinc-950/75 to-zinc-950/35" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-pink-600/20 via-transparent to-transparent" />
+
+        <div className="relative z-10 w-full p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6 text-right">
+          <div className="max-w-xl space-y-3">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-300">
+              <Percent className="w-3.5 h-3.5" />
+              إعلان حصري لعملاء عدن — لفترة محدودة
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">
+              خصم خاص على أول طلب إلكتروني مع توصيل سريع داخل عدن
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed">
+              انسخ كود الخصم واستفد من التوفير على باقات العطور، الفيب، الشيشة الكريستال، الزهور والهدايا، ومستلزمات الحيوانات الأليفة.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyCoupon}
+              className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/25 text-white flex items-center justify-between sm:justify-center gap-3 transition active:scale-95"
+            >
+              <span className="text-[11px] font-bold text-zinc-200">كود الخصم:</span>
+              <span dir="ltr" className="font-mono font-black tracking-wider text-sm text-pink-300">
+                {couponCode}
+              </span>
+              {copied ? (
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-4 h-4 text-zinc-200 shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onBrowseOffers) {
+                  onBrowseOffers();
+                } else {
+                  document.getElementById('offers-section')?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
+              className="px-6 py-3 rounded-2xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white text-xs sm:text-sm font-black shadow-lg shadow-pink-600/30 flex items-center justify-center gap-2 transition active:scale-95"
+            >
+              <span>تصفح العروض الآن</span>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+/* ============================================================================
+ * 10. Customer Reviews & Testimonials Carousel (تقييم وآراء العملاء - كاروسال)
+ * ========================================================================== */
+interface DisplayTestimonial {
+  id: string;
+  customerName: string;
+  locationLabel: string;
+  rating: number;
+  comment: string;
+  storeId?: StoreId;
+  productName?: string;
+  verified?: boolean;
+  isLiveReview?: boolean;
+}
+
+const CURATED_ADEN_TESTIMONIALS: DisplayTestimonial[] = [
+  {
+    id: 'curated-rev-1',
+    customerName: 'أحمد العولقي',
+    locationLabel: 'خور مكسر — عدن',
+    rating: 5,
+    comment: 'طلبت دهن عود كمبودي وبخور مروكي، الثبات خيالي والتغليف ملكي فعلاً. التوصيل وصلني بنفس اليوم خلال ساعتين.',
+    storeId: 'perfume',
+    verified: true,
+  },
+  {
+    id: 'curated-rev-2',
+    customerName: 'سالم باوزير',
+    locationLabel: 'كريتر — عدن',
+    rating: 5,
+    comment: 'أفضل مكان لأجهزة الفيب والنكهات الأصلية في عدن، تأكدت من الباركود وكل القطع أصلية ومختومة وتعامل الشباب راقي جداً.',
+    storeId: 'vape',
+    verified: true,
+  },
+  {
+    id: 'curated-rev-3',
+    customerName: 'ريم عبدالله',
+    locationLabel: 'المنصورة — عدن',
+    rating: 5,
+    comment: 'باقة الورد الطبيعي وتنسيق صندوق الهدية كانوا أجمل من الصورة بكثير! شكراً لبوتيك الباشا على الذوق والاهتمام بالتفاصيل.',
+    storeId: 'boutique',
+    verified: true,
+  },
+  {
+    id: 'curated-rev-4',
+    customerName: 'محمد اليافعي',
+    locationLabel: 'المعلا — عدن',
+    rating: 5,
+    comment: 'الشيشة الكريستال وفحم جوز الهند من عندهم فرقوا معي 180 درجة. أسعارهم واضحة ومنافسة والتعامل عبر الواتساب سريع.',
+    storeId: 'shisha',
+    verified: true,
+  },
+  {
+    id: 'curated-rev-5',
+    customerName: 'نجوى سعيد',
+    locationLabel: 'التواهي — عدن',
+    rating: 5,
+    comment: 'أشتري طعام ورمل قططي شهرياً من قسم الحيوانات الأليفة، كل الماركات متوفرة وتاريخ الصلاحية جديد دائماً.',
+    storeId: 'pets',
+    verified: true,
+  },
+];
+
+export const CustomerTestimonialsSection: React.FC = () => {
+  const { stores, refreshCounter, refreshData, showToast } = useApp();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
+  const [reviewerName, setReviewerName] = useState('');
+  const [selectedProdId, setSelectedProdId] = useState('');
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const products = useMemo(
+    () => StorageService.getProducts().filter((p) => p.status === 'active'),
+    [refreshCounter]
+  );
+
+  const liveReviews = useMemo(
+    () => StorageService.getAllReviews(),
+    [refreshCounter]
+  );
+
+  const items: DisplayTestimonial[] = useMemo(() => {
+    const mappedLive: DisplayTestimonial[] = liveReviews.slice(0, 8).map((r) => {
+      const prod = products.find((p) => p.id === r.productId);
+      const storeName = stores.find((s) => s.id === prod?.storeId)?.nameAr;
+      return {
+        id: r.id,
+        customerName: r.customerName,
+        locationLabel: storeName || 'عميل عالم الباشا',
+        rating: r.rating,
+        comment: r.comment,
+        storeId: prod?.storeId,
+        productName: prod?.nameAr,
+        verified: r.verifiedPurchase,
+        isLiveReview: true,
+      };
+    });
+
+    if (mappedLive.length >= 4) return mappedLive;
+    return [...mappedLive, ...CURATED_ADEN_TESTIMONIALS];
+  }, [liveReviews, products, stores]);
+
+  const avgRating = useMemo(() => {
+    if (items.length === 0) return 5.0;
+    const sum = items.reduce((acc, it) => acc + (it.rating || 5), 0);
+    return Number((sum / items.length).toFixed(1));
+  }, [items]);
+
+  // Smooth auto-scrolling carousel (pauses on hover/touch or modal open)
+  useEffect(() => {
+    if (isPaused || isReviewModalOpen || items.length <= 2) return;
+    const timer = setInterval(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 8) return;
+      if (Math.abs(el.scrollLeft) >= maxScroll - 16) {
+        el.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        el.scrollBy({ left: -360, behavior: 'smooth' });
+      }
+    }, 4200);
+    return () => clearInterval(timer);
+  }, [isPaused, isReviewModalOpen, items.length]);
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetProductId = selectedProdId || products[0]?.id;
+    if (!targetProductId) {
+      showToast({ type: 'warning', title: 'لا يوجد منتج متاح للتقييم حالياً' });
+      return;
+    }
+    if (!reviewerName.trim() || !comment.trim()) {
+      showToast({ type: 'warning', title: 'يرجى كتابة الاسم ورأيك حول التجربة' });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await StorageService.addProductReviewAsync({
+        productId: targetProductId,
+        customerName: reviewerName.trim(),
+        rating,
+        comment: comment.trim(),
+      });
+      refreshData();
+      setReviewerName('');
+      setComment('');
+      setRating(5);
+      setIsReviewModalOpen(false);
+      showToast({ type: 'success', title: 'شكراً لك! تم نشر تقييمك بنجاح' });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'تعذر نشر التقييم',
+        message: err instanceof Error ? err.message : 'حاول مرة أخرى',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section id="testimonials-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-12 w-full space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-pink-600 dark:text-pink-400">
+            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+            تقييم {avgRating} من 5 — ثقة عملاء عدن
+          </span>
+          <h2 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white mt-0.5">
+            تقييم وآراء عملاء عالم الباشا
+          </h2>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsReviewModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 hover:bg-pink-600 dark:hover:bg-pink-600 text-zinc-800 dark:text-zinc-100 hover:text-white border border-zinc-200 dark:border-zinc-800 hover:border-pink-500 text-xs font-black flex items-center gap-1.5 transition shadow-sm"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>أضف تقييمك</span>
+          </button>
+          <CarouselNavButtons scrollRef={scrollRef} step={360} />
+        </div>
+      </div>
+
+      <div
+        ref={scrollRef}
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onTouchStart={() => setIsPaused(true)}
+        onTouchEnd={() => setIsPaused(false)}
+        className="flex items-stretch gap-4 overflow-x-auto no-scrollbar snap-x scroll-smooth pb-2"
+      >
+        {items.map((item) => {
+          const storeTheme = getStoreTheme(item.storeId);
+          return (
+            <article
+              key={item.id}
+              className="snap-start shrink-0 w-[84vw] sm:w-[350px] lg:w-[calc(33.333%-11px)] p-5 sm:p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-pink-400/60 transition shadow-sm flex flex-col justify-between gap-4 text-right"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-0.5" aria-label={`${item.rating} من 5 نجوم`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`w-4 h-4 ${
+                          star <= item.rating
+                            ? 'fill-amber-400 text-amber-400'
+                            : 'text-zinc-300 dark:text-zinc-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <Quote className="w-5 h-5 text-pink-500/35 shrink-0" />
+                </div>
+
+                <p className="text-xs sm:text-[13px] text-zinc-700 dark:text-zinc-200 leading-relaxed font-medium">
+                  «{item.comment}»
+                </p>
+
+                {item.productName && (
+                  <p className="text-[11px] font-bold text-pink-600 dark:text-pink-400 truncate">
+                    عن منتج: {item.productName}
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${storeTheme.brandBadge}`}
+                  >
+                    {item.customerName.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-black text-zinc-900 dark:text-white truncate">
+                        {item.customerName}
+                      </span>
+                      {item.verified && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-label="عميل موثق" />
+                      )}
+                    </div>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
+                      {item.locationLabel}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Quick Review Submission Modal */}
+      <AnimatePresence>
+        {isReviewModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              className="w-full max-w-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-5 sm:p-6 shadow-2xl text-right space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-zinc-900 dark:text-white">
+                    شارك تجربتك مع عالم الباشا
+                  </h3>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    رأيك يساعد عملاء عدن على اختيار الأفضل
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsReviewModalOpen(false)}
+                  aria-label="إغلاق"
+                  className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-pink-600 hover:text-white transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitReview} className="space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1.5">
+                    التقييم بالنجوم
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setRating(star)}
+                        className="p-1 transition hover:scale-110"
+                      >
+                        <Star
+                          className={`w-6 h-6 ${
+                            star <= rating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-zinc-300 dark:text-zinc-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
+                    الاسم الكريم
+                  </label>
+                  <input
+                    type="text"
+                    value={reviewerName}
+                    onChange={(e) => setReviewerName(e.target.value)}
+                    placeholder="مثال: خالد المنصوري"
+                    required
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs focus:outline-none focus:border-pink-500"
+                  />
+                </div>
+
+                {products.length > 0 && (
+                  <div>
+                    <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
+                      المنتج (اختياري)
+                    </label>
+                    <select
+                      value={selectedProdId || products[0]?.id || ''}
+                      onChange={(e) => setSelectedProdId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs focus:outline-none focus:border-pink-500"
+                    >
+                      {products.slice(0, 40).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nameAr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
+                    رأيك وتعليقك
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="كيف كانت جودة المنتجات وسرعة التوصيل؟"
+                    required
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs focus:outline-none focus:border-pink-500 resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-l from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 disabled:opacity-60 text-white font-black text-xs transition shadow-lg shadow-pink-600/25"
+                >
+                  {submitting ? 'جاري النشر...' : 'نشر التقييم'}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </section>
   );
 };

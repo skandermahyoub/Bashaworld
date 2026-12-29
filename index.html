@@ -3,13 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>عالم الباشا | ALBASHA WORLD</title>
-    <meta name="description" content="المنصة التجارية ونقاط البيع المتكاملة لإدارة المتاجر الخمسة: شيشة، فيب، عطور، بوتيك هدايا، ومستلزمات حيوانات أليفة." />
-    <meta property="og:title" content="عالم الباشا | ALBASHA WORLD" />
-    <meta property="og:description" content="المنصة التجارية ونقاط البيع المتكاملة لإدارة المتاجر الخمسة: شيشة، فيب، عطور، بوتيك هدايا، ومستلزمات حيوانات أليفة." />
+    <title>عالم الباشا | تسوق الشيشة، الفيب، العطور، الزهور والحيوانات الأليفة في عدن</title>
+    <meta
+      name="description"
+      content="وجهتك الأولى في عدن - خور مكسر للتسوق الفاخر: شيش كريستال، أجهزة فيب أصلية، دهن عود وعطور ملكية، باقات زهور وهدايا، ومستلزمات الحيوانات الأليفة مع توصيل سريع."
+    />
+    <meta
+      name="keywords"
+      content="عالم الباشا, عدن, خور مكسر, شيشة كريستال, فيب عدن, عطور ودهن عود, زهور وهدايا عدن, مستلزمات حيوانات أليفة, توصيل عدن"
+    />
+    <meta name="robots" content="index, follow" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:site_name" content="عالم الباشا | ALBASHA WORLD" />
+    <meta property="og:locale" content="ar_YE" />
     <meta property="og:type" content="website" />
+    <meta property="og:title" content="عالم الباشا | تسوق الشيشة، الفيب، العطور، الزهور والحيوانات الأليفة في عدن" />
+    <meta
+      property="og:description"
+      content="وجهتك الأولى في عدن - خور مكسر للتسوق الفاخر عبر خمسة متاجر متخصصة مع توصيل سريع ودفع عبر جميع المحافظ الرقمية."
+    />
+    <meta property="og:image" content="/assets/images/hero_slide_welcome_1798544751667.jpg" />
+
+    <!-- Twitter / X Social Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    
+    <meta name="twitter:title" content="عالم الباشا | ALBASHA WORLD" />
+    <meta
+      name="twitter:description"
+      content="شيش كريستال، فيب أصلي، دهن عود وعطور، زهور وهدايا، ومستلزمات الحيوانات الأليفة في عدن - خور مكسر."
+    />
+    <meta name="twitter:image" content="/assets/images/hero_slide_welcome_1798544751667.jpg" />
+
     <!-- PWA & Mobile Meta Tags -->
     <meta name="theme-color" content="#db2777" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -19,14 +43,39 @@
     <link rel="icon" type="image/png" href="/pwa-192x192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-    <!-- Google Fonts: Plus Jakarta Sans & Tajawal / Cairo for exquisite Arabic & Latin typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+    <!-- Baseline Schema.org Structured Data (Store) -->
+    <script type="application/ld+json" id="albasha-schema-base">
+      {
+        "@context": "https://schema.org",
+        "@type": "Store",
+        "name": "عالم الباشا للتسوق | ALBASHA WORLD",
+        "description": "منظومة متاجر متكاملة في عدن - خور مكسر تضم الشيشة الكريستال، أجهزة الفيب، العطور والعود، الزهور والهدايا، ومستلزمات الحيوانات الأليفة.",
+        "telephone": "+967777313313",
+        "email": "albashaworld.aden@gmail.com",
+        "address": {
+          "@type": "PostalAddress",
+          "streetAddress": "بالقرب من جولة الثقافة - كورنيش قحطان",
+          "addressLocality": "خور مكسر",
+          "addressRegion": "عدن",
+          "addressCountry": "YE"
+        },
+        "areaServed": {
+          "@type": "City",
+          "name": "عدن"
+        }
+      }
+    </script>
+
+    <!-- Google Fonts: Plus Jakarta Sans & Tajawal for exquisite Arabic & Latin typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body class="antialiased selection:bg-pink-600 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

@@ -725,8 +725,12 @@ export interface Poll {
 
 export interface MagazineArticle {
   id: string;
+  slug?: string;
   title: string;
   subtitle: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  keywords?: string[];
   storeId: StoreId;
   coverImage: string;
   content: string;

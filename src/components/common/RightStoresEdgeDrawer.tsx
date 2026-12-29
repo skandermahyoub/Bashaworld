@@ -105,25 +105,20 @@ export const RightStoresEdgeDrawer: React.FC = () => {
       aria-label="الانتقال السريع بين المتاجر"
       className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center"
     >
-      {/* Minimal Flush Right-Edge Arrow Handle */}
+      {/* Minimal Flush Right-Edge Arrow Handle (mirrors FloatingSideDock style) */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isOpen ? 'إغلاق قائمة المتاجر' : 'فتح قائمة المتاجر الخمسة'}
         title="المتاجر الخمسة"
-        className={`relative z-10 flex flex-col items-center justify-center gap-1 py-4 px-1.5 sm:px-2 rounded-tl-[24px] rounded-bl-[24px] rounded-r-none bg-gradient-to-b from-zinc-900 via-zinc-900 to-zinc-800 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-800 border-y border-l border-pink-500/45 text-white shadow-[-4px_8px_24px_rgba(219,39,119,0.28)] backdrop-blur-xl transition-all active:scale-95 hover:border-pink-400 hover:pr-2.5 ${
-          isOpen ? 'bg-pink-600 from-pink-600 via-pink-600 to-rose-600 border-pink-300/60' : ''
-        }`}
+        className="relative z-10 flex items-center justify-center py-5 px-1.5 sm:px-2 rounded-tl-[32px] rounded-bl-[32px] rounded-r-none bg-gradient-to-b from-pink-500 via-pink-600 to-rose-600 border-y border-l border-pink-300/40 text-white shadow-[-4px_8px_28px_rgba(219,39,119,0.38)] backdrop-blur-xl transition-all active:scale-95 hover:brightness-110 hover:pl-2.5"
       >
         {isOpen ? (
           <ChevronRight className="w-4 h-4 text-white" />
         ) : (
-          <ChevronLeft className="w-4 h-4 text-pink-400 animate-pulse" />
+          <ChevronLeft className="w-4 h-4 text-white" />
         )}
-        <span className="text-[9px] font-black tracking-tight text-white/90 [writing-mode:vertical-rl] rotate-180 leading-none py-1">
-          المتاجر
-        </span>
       </button>
 
       {/* Slide-Out 5 Departments Drawer */}

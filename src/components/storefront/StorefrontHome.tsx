@@ -26,9 +26,11 @@ import { ProductCard } from './ProductCard';
 import {
   DepartmentCarouselsSection,
   OffersSection,
+  PromoAdBannerSection,
   BrandsSection,
   PopularProductsSection,
   StoreFeaturesSection,
+  CustomerTestimonialsSection,
   PollsSection,
   MagazineSection,
   ContactSection,
@@ -126,6 +128,9 @@ export const StorefrontHome: React.FC = () => {
           {/* 4. Featured Offers Horizontal Ad Cards */}
           <OffersSection />
 
+          {/* 4.2 Mid-Page Promotional Ad Banner */}
+          <PromoAdBannerSection />
+
           {/* 4.5 Famous Brands Section */}
           <BrandsSection />
 
@@ -142,10 +147,13 @@ export const StorefrontHome: React.FC = () => {
           {/* 6. Store Features Module */}
           <StoreFeaturesSection />
 
+          {/* 6.5 Customer Reviews & Testimonials Carousel */}
+          <CustomerTestimonialsSection />
+
           {/* 7. Interactive Community Polls */}
           <PollsSection />
 
-          {/* 8. Albasha Magazine / Blog with Linked Products */}
+          {/* 8. Albasha Magazine / Blog with Linked Products & SEO */}
           <MagazineSection />
 
           {/* 9. Contact Us Module */}

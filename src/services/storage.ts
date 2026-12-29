@@ -75,8 +75,42 @@ const UPGRADED_STORE_BANNERS: Record<string, string> = {
   '/assets/images/store_pets_luxury_1790188182688.jpg': '/assets/images/store_pets_royal_1798399593286.jpg',
 };
 
+const UPGRADED_HERO_SLIDE_IMAGES: Record<string, string> = {
+  '/assets/images/hero_welcome_albasha_1797243673890.jpg': '/assets/images/hero_slide_welcome_1798544751667.jpg',
+  '/assets/images/hero_albasha_luxury_1790188129193.jpg': '/assets/images/hero_slide_shisha_1798544754181.jpg',
+  '/assets/images/hero_offers_royal_1797243674864.jpg': '/assets/images/hero_slide_offers_1798544753905.jpg',
+  'https://images.unsplash.com/photo-1563245372-f21724e3856d?auto=format&fit=crop&w=1600&q=80': '/assets/images/hero_slide_flowers_1798544754104.jpg',
+};
+
+const UPGRADED_HERO_BY_SLIDE_ID: Record<string, { oldUrls: string[]; nextUrl: string }> = {
+  'slide-vape': {
+    oldUrls: ['/assets/images/store_vape_royal_1798399592488.jpg', '/assets/images/store_vape_modern_1790188151910.jpg'],
+    nextUrl: '/assets/images/hero_slide_vape_1798544755817.jpg',
+  },
+  'slide-perfume': {
+    oldUrls: ['/assets/images/store_perfume_royal_1798399592026.jpg', '/assets/images/store_perfume_oud_1790188162019.jpg'],
+    nextUrl: '/assets/images/hero_slide_perfume_1798544755555.jpg',
+  },
+  'slide-boutique': {
+    oldUrls: ['/assets/images/store_boutique_royal_1798399592973.jpg', '/assets/images/store_boutique_gifts_1790188172111.jpg'],
+    nextUrl: '/assets/images/hero_slide_flowers_1798544754104.jpg',
+  },
+  'slide-shisha': {
+    oldUrls: ['/assets/images/store_shisha_royal_1798399589922.jpg', '/assets/images/store_shisha_luxury_1790188141619.jpg'],
+    nextUrl: '/assets/images/hero_slide_shisha_1798544754181.jpg',
+  },
+};
+
 function upgradeBannerUrl(url: string | undefined): string {
   if (!url) return '';
+  return UPGRADED_STORE_BANNERS[url] || url;
+}
+
+function upgradeHeroSlideUrl(slideId: string, url: string | undefined): string {
+  if (!url) return '';
+  if (UPGRADED_HERO_SLIDE_IMAGES[url]) return UPGRADED_HERO_SLIDE_IMAGES[url];
+  const byId = UPGRADED_HERO_BY_SLIDE_ID[slideId];
+  if (byId && byId.oldUrls.includes(url)) return byId.nextUrl;
   return UPGRADED_STORE_BANNERS[url] || url;
 }
 
@@ -1185,7 +1219,7 @@ export class StorageService {
           : DEFAULT_SETTINGS.heroSlides || []
       ).map((slide) => ({
         ...slide,
-        image: upgradeBannerUrl(slide.image),
+        image: upgradeHeroSlideUrl(slide.id, slide.image),
       })),
       newsTickerItems:
         saved.newsTickerItems && saved.newsTickerItems.length > 0
@@ -3940,7 +3974,9 @@ export class StorageService {
 
   // Offers (Synced to Supabase)
   static getOffers(): Offer[] {
-    return getJSON<Offer[]>(KEYS.OFFERS, isSupabaseConfigured ? [] : INITIAL_OFFERS).map((o) => ({
+    const stored = getJSON<Offer[]>(KEYS.OFFERS, INITIAL_OFFERS);
+    const list = Array.isArray(stored) && stored.length > 0 ? stored : INITIAL_OFFERS;
+    return list.map((o) => ({
       ...o,
       bannerImage: o.bannerImage ? upgradeBannerUrl(o.bannerImage) : o.bannerImage,
     }));
@@ -3980,7 +4016,8 @@ export class StorageService {
 
   // Interactive Polls (Synced to Supabase)
   static getPolls(): Poll[] {
-    return getJSON<Poll[]>(KEYS.POLLS, isSupabaseConfigured ? [] : INITIAL_POLLS);
+    const stored = getJSON<Poll[]>(KEYS.POLLS, INITIAL_POLLS);
+    return Array.isArray(stored) && stored.length > 0 ? stored : INITIAL_POLLS;
   }
 
   static savePoll(poll: Poll): Poll {
@@ -4104,10 +4141,20 @@ export class StorageService {
 
   // Albasha Magazine / Blog Articles (Synced to Supabase)
   static getArticles(storeId?: StoreId): MagazineArticle[] {
-    const list = getJSON<MagazineArticle[]>(KEYS.ARTICLES, isSupabaseConfigured ? [] : INITIAL_ARTICLES).map((a) => ({
-      ...a,
-      coverImage: upgradeBannerUrl(a.coverImage),
-    }));
+    const seedById = new Map(INITIAL_ARTICLES.map((a) => [a.id, a]));
+    const raw = getJSON<MagazineArticle[]>(KEYS.ARTICLES, INITIAL_ARTICLES);
+    const source = Array.isArray(raw) && raw.length > 0 ? raw : INITIAL_ARTICLES;
+    const list = source.map((a) => {
+      const seed = seedById.get(a.id);
+      return {
+        ...a,
+        slug: a.slug || seed?.slug || a.id,
+        seoTitle: a.seoTitle || seed?.seoTitle,
+        seoDescription: a.seoDescription || seed?.seoDescription,
+        keywords: a.keywords?.length ? a.keywords : seed?.keywords,
+        coverImage: upgradeBannerUrl(a.coverImage) || seed?.coverImage || '/assets/images/magazine_editorial_cover_1797243674812.jpg',
+      };
+    });
     if (storeId) return list.filter((a) => a.storeId === storeId);
     return list;
   }
