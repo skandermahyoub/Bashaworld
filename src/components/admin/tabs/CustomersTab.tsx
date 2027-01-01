@@ -18,26 +18,108 @@ import {
   Filter,
   ShieldAlert,
   Download,
+  Eye,
+  Package,
+  Receipt,
+  Clock,
+  CheckCircle2,
+  Phone,
+  Mail,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { StorageService } from '../../../services/storage';
-import { Customer } from '../../../types';
+import { Customer, Invoice, Order } from '../../../types';
 import { exportWorkbookToXlsx } from '../../../utils/excelExport';
+import {
+  getOrderStatusBadgeClass,
+  getOrderStatusLabel,
+  getPaymentMethodLabel,
+  isCurrentOrderStatus,
+  isPastOrderStatus,
+} from '../../../utils/orderStatus';
+
+function normalizePhoneDigits(phone?: string): string {
+  return (phone || '').replace(/\D/g, '');
+}
+
+function matchesCustomer(
+  customer: Customer,
+  record: { customerId?: string; customerPhone?: string }
+): boolean {
+  if (record.customerId && record.customerId === customer.id) return true;
+  const custDigits = normalizePhoneDigits(customer.phone);
+  const recDigits = normalizePhoneDigits(record.customerPhone);
+  if (custDigits.length >= 6 && recDigits.length >= 6) {
+    const suffixLen = Math.min(7, custDigits.length, recDigits.length);
+    return recDigits.endsWith(custDigits.slice(-suffixLen));
+  }
+  return false;
+}
 
 export const CustomersTab: React.FC = () => {
   const { refreshCounter, refreshData, showToast, formatPrice, confirmAction } = useApp();
   const { can } = useAuth();
   const customers = useMemo(() => StorageService.getCustomers(), [refreshCounter]);
+  const allOrders = useMemo(() => StorageService.getOrders(), [refreshCounter]);
+  const allInvoices = useMemo(() => StorageService.getInvoices(), [refreshCounter]);
 
   const canManageCustomers = can('customers.manage');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | 'bronze' | 'silver' | 'gold' | 'vip'>('all');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [profileCustomer, setProfileCustomer] = useState<Customer | null>(null);
+  const [profileTab, setProfileTab] = useState<'current' | 'past' | 'invoices'>('current');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAdjustPointsModalOpen, setIsAdjustPointsModalOpen] = useState(false);
   const [pointsAdjustment, setPointsAdjustment] = useState<number>(0);
+
+  const customerActivityMap = useMemo(() => {
+    const map = new Map<string, { orders: Order[]; invoices: Invoice[] }>();
+    for (const c of customers) {
+      const orders = allOrders
+        .filter((o) => matchesCustomer(c, o))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const invoices = allInvoices
+        .filter((inv) => matchesCustomer(c, inv))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      map.set(c.id, { orders, invoices });
+    }
+    return map;
+  }, [customers, allOrders, allInvoices]);
+
+  const profileActivity = useMemo(() => {
+    if (!profileCustomer) {
+      return { orders: [] as Order[], currentOrders: [] as Order[], pastOrders: [] as Order[], invoices: [] as Invoice[], computedTotal: 0 };
+    }
+    const entry = customerActivityMap.get(profileCustomer.id) || { orders: [], invoices: [] };
+    const currentOrders = entry.orders.filter((o) => isCurrentOrderStatus(o.status));
+    const pastOrders = entry.orders.filter((o) => isPastOrderStatus(o.status));
+    const validOrdersSum = entry.orders
+      .filter((o) => o.status !== 'cancelled' && o.status !== 'refunded')
+      .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const validInvoicesSum = entry.invoices
+      .filter((inv) => inv.status === 'completed')
+      .reduce((sum, inv) => sum + (Number(inv.total) || 0), 0);
+    const computedTotal = Math.max(profileCustomer.totalSpent || 0, validOrdersSum + validInvoicesSum);
+    return {
+      orders: entry.orders,
+      currentOrders,
+      pastOrders,
+      invoices: entry.invoices,
+      computedTotal,
+    };
+  }, [profileCustomer, customerActivityMap]);
+
+  const handleOpenProfile = (customer: Customer) => {
+    const entry = customerActivityMap.get(customer.id);
+    const hasCurrent = entry?.orders.some((o) => isCurrentOrderStatus(o.status));
+    const hasPast = entry?.orders.some((o) => isPastOrderStatus(o.status));
+    const hasInvoices = (entry?.invoices.length || 0) > 0;
+    setProfileTab(hasCurrent ? 'current' : hasPast ? 'past' : hasInvoices ? 'invoices' : 'current');
+    setProfileCustomer(customer);
+  };
 
   // Form State for Add / Edit Customer
   const [formCustomer, setFormCustomer] = useState<Partial<Customer>>({
@@ -314,11 +396,24 @@ export const CustomersTab: React.FC = () => {
               ) : (
                 filteredCustomers.map((c) => {
                   const cleanPhone = c.phone.replace(/\D/g, '');
+                  const activity = customerActivityMap.get(c.id);
+                  const liveOrdersCount = activity?.orders.length || 0;
+                  const liveInvoicesCount = activity?.invoices.length || 0;
+                  const displayedOrdersCount = Math.max(c.ordersCount || 0, liveOrdersCount);
                   return (
                     <tr key={c.id} className="hover:bg-zinc-800/40 transition">
                       <td className="p-3.5">
-                        <div className="font-bold text-white text-sm">{c.name}</div>
-                        {c.email && <div className="text-[11px] text-zinc-500 font-mono">{c.email}</div>}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenProfile(c)}
+                          className="text-right group"
+                          title="عرض ملف العميل وسجل طلباته"
+                        >
+                          <div className="font-bold text-white text-sm group-hover:text-pink-400 transition">
+                            {c.name}
+                          </div>
+                          {c.email && <div className="text-[11px] text-zinc-500 font-mono">{c.email}</div>}
+                        </button>
                       </td>
                       <td className="p-3.5">
                         <div className="flex items-center gap-2">
@@ -340,8 +435,18 @@ export const CustomersTab: React.FC = () => {
                           {c.city || 'عدن'} {c.address ? `(${c.address})` : ''}
                         </span>
                       </td>
-                      <td className="p-3.5 text-center font-mono font-bold text-zinc-200">
-                        {c.ordersCount || 0}
+                      <td className="p-3.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenProfile(c)}
+                          className="inline-flex flex-col items-center justify-center px-2.5 py-1 rounded-xl bg-zinc-800/80 hover:bg-pink-500/20 border border-zinc-700/70 hover:border-pink-500/40 transition"
+                          title="فتح سجل طلبات وفواتير العميل"
+                        >
+                          <span className="font-mono font-bold text-zinc-100">{displayedOrdersCount}</span>
+                          {liveInvoicesCount > 0 && (
+                            <span className="text-[10px] text-sky-400 font-bold">+{liveInvoicesCount} فاتورة</span>
+                          )}
+                        </button>
                       </td>
                       <td className="p-3.5 font-mono font-bold text-pink-400">
                         {formatPrice(c.totalSpent || 0)}
@@ -387,26 +492,34 @@ export const CustomersTab: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-3.5 text-center">
-                        {canManageCustomers ? (
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              onClick={() => handleOpenEditModal(c)}
-                              className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
-                              title="تعديل العميل"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteCustomer(c.id, c.name)}
-                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
-                              title="حذف العميل"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[10px] text-zinc-500">عرض فقط</span>
-                        )}
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenProfile(c)}
+                            className="p-1.5 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 text-pink-400 border border-pink-500/30 transition"
+                            title="ملف العميل وسجل الطلبات"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {canManageCustomers && (
+                            <>
+                              <button
+                                onClick={() => handleOpenEditModal(c)}
+                                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
+                                title="تعديل العميل"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteCustomer(c.id, c.name)}
+                                className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
+                                title="حذف العميل"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -611,6 +724,399 @@ export const CustomersTab: React.FC = () => {
                 className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold"
               >
                 تطبيق التعديل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Customer Full Profile & Operations History Modal */}
+      {profileCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-3xl max-h-[90vh] bg-zinc-900 border border-zinc-700 rounded-3xl shadow-2xl text-right text-zinc-100 flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-5 border-b border-zinc-800 flex flex-wrap items-start justify-between gap-3 bg-zinc-950/60">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-black text-white">{profileCustomer.name}</h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      profileCustomer.tier === 'vip'
+                        ? 'bg-pink-500/20 text-pink-400 border border-pink-500/40'
+                        : profileCustomer.tier === 'gold'
+                        ? 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/30'
+                        : profileCustomer.tier === 'silver'
+                        ? 'bg-slate-400/20 text-slate-300 border border-slate-400/30'
+                        : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                    }`}
+                  >
+                    {profileCustomer.tier === 'vip'
+                      ? 'VIP ملكي'
+                      : profileCustomer.tier === 'gold'
+                      ? 'ذهبي'
+                      : profileCustomer.tier === 'silver'
+                      ? 'فضي'
+                      : 'برونزي'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+                  <span className="flex items-center gap-1 font-mono text-zinc-200">
+                    <Phone className="w-3.5 h-3.5 text-pink-400" />
+                    {profileCustomer.phone}
+                  </span>
+                  {profileCustomer.email && (
+                    <span className="flex items-center gap-1 font-mono">
+                      <Mail className="w-3.5 h-3.5 text-pink-400" />
+                      {profileCustomer.email}
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-pink-400" />
+                    {profileCustomer.city || 'عدن'}
+                    {profileCustomer.address ? ` - ${profileCustomer.address}` : ''}
+                  </span>
+                </div>
+                {profileCustomer.notes && (
+                  <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-1.5 inline-block mt-1">
+                    ملاحظات الإدارة: {profileCustomer.notes}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={`https://wa.me/${(() => {
+                    const digits = normalizePhoneDigits(profileCustomer.phone);
+                    return digits.startsWith('967') ? digits : `967${digits}`;
+                  })()}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>واتساب</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const today = new Date().toISOString().split('T')[0];
+                    exportWorkbookToXlsx(`customer-${profileCustomer.phone}-${today}.xlsx`, [
+                      {
+                        name: 'الطلبات الإلكترونية',
+                        rows: profileActivity.orders.map((o) => ({
+                          'رقم الطلب': o.orderNumber,
+                          'الحالة': getOrderStatusLabel(o.status),
+                          'التاريخ': o.createdAt ? new Date(o.createdAt).toLocaleString('ar-YE') : '',
+                          'طريقة الدفع': getPaymentMethodLabel(o.paymentMethod),
+                          'الأصناف': o.items.map((i) => `${i.nameAr} (${i.quantity})`).join(' | '),
+                          'الإجمالي': o.total,
+                          'المدينة': o.customerCity,
+                          'العنوان': o.customerAddress,
+                        })),
+                      },
+                      {
+                        name: 'فواتير نقطة البيع',
+                        rows: profileActivity.invoices.map((inv) => ({
+                          'رقم الفاتورة': inv.invoiceNumber,
+                          'الحالة':
+                            inv.status === 'completed'
+                              ? 'مكتملة'
+                              : inv.status === 'refunded'
+                              ? 'مستردة'
+                              : 'ملغاة',
+                          'التاريخ': `${inv.date} ${inv.time}`,
+                          'الكاشير': inv.cashierName,
+                          'طريقة الدفع': getPaymentMethodLabel(inv.paymentMethod),
+                          'الأصناف': inv.items.map((i) => `${i.nameAr} (${i.quantity})`).join(' | '),
+                          'الإجمالي': inv.total,
+                        })),
+                      },
+                    ]);
+                    showToast({ type: 'success', title: `تم تصدير كشف العميل "${profileCustomer.name}"` });
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>تصدير</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileCustomer(null)}
+                  className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* KPI Summary */}
+            <div className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 border-b border-zinc-800">
+              <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800">
+                <span className="text-[10px] text-zinc-400 font-bold block">الطلبات الحالية</span>
+                <span className="text-lg font-black font-mono text-amber-400">
+                  {profileActivity.currentOrders.length}
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800">
+                <span className="text-[10px] text-zinc-400 font-bold block">الطلبات السابقة</span>
+                <span className="text-lg font-black font-mono text-emerald-400">
+                  {profileActivity.pastOrders.length}
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800">
+                <span className="text-[10px] text-zinc-400 font-bold block">فواتير POS</span>
+                <span className="text-lg font-black font-mono text-sky-400">
+                  {profileActivity.invoices.length}
+                </span>
+              </div>
+              <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800">
+                <span className="text-[10px] text-zinc-400 font-bold block">إجمالي المشتريات / النقاط</span>
+                <span className="text-sm font-black font-mono text-pink-400 block">
+                  {formatPrice(profileActivity.computedTotal)}
+                </span>
+                <span className="text-[10px] font-bold text-purple-400 font-mono">
+                  {(profileCustomer.loyaltyPoints || 0).toLocaleString()} نقطة
+                </span>
+              </div>
+            </div>
+
+            {/* Tabs */}
+            <div className="px-4 pt-3 pb-2 flex items-center gap-2 border-b border-zinc-800 overflow-x-auto text-xs">
+              <button
+                type="button"
+                onClick={() => setProfileTab('current')}
+                className={`px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 shrink-0 transition ${
+                  profileTab === 'current'
+                    ? 'bg-pink-600 text-white'
+                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>الطلبات الحالية ({profileActivity.currentOrders.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('past')}
+                className={`px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 shrink-0 transition ${
+                  profileTab === 'past'
+                    ? 'bg-pink-600 text-white'
+                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>الطلبات السابقة ({profileActivity.pastOrders.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('invoices')}
+                className={`px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 shrink-0 transition ${
+                  profileTab === 'invoices'
+                    ? 'bg-pink-600 text-white'
+                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>فواتير الكاشير ({profileActivity.invoices.length})</span>
+              </button>
+            </div>
+
+            {/* Tab Content */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+              {profileTab === 'current' || profileTab === 'past' ? (
+                (() => {
+                  const list =
+                    profileTab === 'current'
+                      ? profileActivity.currentOrders
+                      : profileActivity.pastOrders;
+                  if (list.length === 0) {
+                    return (
+                      <div className="py-12 text-center text-zinc-500 space-y-2">
+                        <Package className="w-10 h-10 mx-auto text-zinc-700" />
+                        <p>
+                          {profileTab === 'current'
+                            ? 'لا توجد طلبات حالية قيد التنفيذ لهذا العميل.'
+                            : 'لا توجد طلبات سابقة مكتملة أو ملغاة لهذا العميل.'}
+                        </p>
+                      </div>
+                    );
+                  }
+                  return list.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-black text-pink-400 text-sm">
+                            {ord.orderNumber}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getOrderStatusBadgeClass(
+                              ord.status
+                            )}`}
+                          >
+                            {getOrderStatusLabel(ord.status)}
+                          </span>
+                        </div>
+                        <span className="font-mono font-black text-white text-sm">
+                          {formatPrice(ord.total)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+                        <span>
+                          التاريخ:{' '}
+                          <strong className="text-zinc-200 font-mono">
+                            {ord.createdAt ? new Date(ord.createdAt).toLocaleString('ar-YE') : '-'}
+                          </strong>
+                        </span>
+                        <span>
+                          الدفع:{' '}
+                          <strong className="text-zinc-200">
+                            {getPaymentMethodLabel(ord.paymentMethod)}
+                            {ord.walletName ? ` (${ord.walletName})` : ''}
+                          </strong>
+                        </span>
+                        <span>
+                          العنوان:{' '}
+                          <strong className="text-zinc-200">
+                            {ord.customerCity}
+                            {ord.customerAddress ? ` - ${ord.customerAddress}` : ''}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-zinc-800/80 space-y-1">
+                        {ord.items.map((item, idx) => (
+                          <div
+                            key={`${ord.id}-item-${idx}`}
+                            className="flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <span className="text-zinc-200">
+                              {item.nameAr}{' '}
+                              <span className="text-zinc-400 font-mono">× {item.quantity}</span>
+                            </span>
+                            <span className="font-mono text-zinc-300">
+                              {formatPrice(item.totalPrice || item.unitPrice * item.quantity)}
+                            </span>
+                          </div>
+                        ))}
+                        {(ord.discount > 0 || ord.shippingFee > 0) && (
+                          <div className="flex flex-wrap items-center gap-3 pt-1 text-[10px] text-zinc-400">
+                            {ord.shippingFee > 0 && (
+                              <span>التوصيل: {formatPrice(ord.shippingFee)}</span>
+                            )}
+                            {ord.discount > 0 && (
+                              <span className="text-emerald-400">
+                                الخصم: -{formatPrice(ord.discount)}
+                                {ord.couponCode ? ` (${ord.couponCode})` : ''}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ));
+                })()
+              ) : profileActivity.invoices.length === 0 ? (
+                <div className="py-12 text-center text-zinc-500 space-y-2">
+                  <Receipt className="w-10 h-10 mx-auto text-zinc-700" />
+                  <p>لا توجد فواتير نقطة بيع (POS) مسجلة لهذا العميل.</p>
+                </div>
+              ) : (
+                profileActivity.invoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-black text-sky-400 text-sm">
+                          {inv.invoiceNumber}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            inv.status === 'completed'
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : inv.status === 'refunded'
+                              ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                          }`}
+                        >
+                          {inv.status === 'completed'
+                            ? 'مكتملة'
+                            : inv.status === 'refunded'
+                            ? 'مستردة'
+                            : 'ملغاة'}
+                        </span>
+                      </div>
+                      <span className="font-mono font-black text-white text-sm">
+                        {formatPrice(inv.total)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+                      <span>
+                        التاريخ:{' '}
+                        <strong className="text-zinc-200 font-mono">
+                          {inv.date} {inv.time}
+                        </strong>
+                      </span>
+                      <span>
+                        الكاشير: <strong className="text-zinc-200">{inv.cashierName}</strong>
+                      </span>
+                      <span>
+                        الدفع:{' '}
+                        <strong className="text-zinc-200">
+                          {getPaymentMethodLabel(inv.paymentMethod)}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-zinc-800/80 space-y-1">
+                      {inv.items.map((item, idx) => (
+                        <div
+                          key={`${inv.id}-item-${idx}`}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="text-zinc-200">
+                            {item.nameAr}{' '}
+                            <span className="text-zinc-400 font-mono">× {item.quantity}</span>
+                          </span>
+                          <span className="font-mono text-zinc-300">
+                            {formatPrice(item.totalPrice || item.unitPrice * item.quantity)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-4 border-t border-zinc-800 bg-zinc-950/60 flex items-center justify-between gap-2 text-xs">
+              {canManageCustomers ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = profileCustomer;
+                    setProfileCustomer(null);
+                    handleOpenEditModal(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold flex items-center gap-1.5"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>تعديل بيانات العميل</span>
+                </button>
+              ) : (
+                <span className="text-zinc-500 text-[11px]">وضع العرض فقط</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setProfileCustomer(null)}
+                className="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-extrabold"
+              >
+                إغلاق الملف
               </button>
             </div>
           </div>
