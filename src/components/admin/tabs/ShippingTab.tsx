@@ -38,6 +38,9 @@ export const ShippingTab: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<number>(1);
   const [isActive, setIsActive] = useState<boolean>(true);
   const [notes, setNotes] = useState('');
+  const [zoneGroup, setZoneGroup] = useState<'aden' | 'governorate'>('aden');
+  const [farzaName, setFarzaName] = useState('');
+  const [filterGroup, setFilterGroup] = useState<'all' | 'aden' | 'governorate'>('all');
 
   // Global shipping settings states
   const [freeThreshold, setFreeThreshold] = useState<number>(settings.freeShippingThreshold || 50000);
@@ -55,12 +58,14 @@ export const ShippingTab: React.FC = () => {
   const handleOpenAdd = () => {
     setEditingZone(null);
     setZoneName('');
-    setDeliveryFee(2000);
-    setEstimatedHours('60 - 90 دقيقة');
-    setEstimatedTimeText('توصيل سريع مباشر');
+    setDeliveryFee(filterGroup === 'governorate' ? 7000 : 2000);
+    setEstimatedHours(filterGroup === 'governorate' ? '1 - 2 يوم عمل' : '60 - 90 دقيقة');
+    setEstimatedTimeText(filterGroup === 'governorate' ? 'شحن عبر الفرزة المعتمدة' : 'توصيل سريع مباشر');
     setSortOrder(zones.length + 1);
     setIsActive(true);
     setNotes('');
+    setZoneGroup(filterGroup === 'governorate' ? 'governorate' : 'aden');
+    setFarzaName('');
     setIsModalOpen(true);
   };
 
@@ -73,6 +78,8 @@ export const ShippingTab: React.FC = () => {
     setSortOrder(zone.sortOrder || 1);
     setIsActive(zone.isActive);
     setNotes(zone.notes || '');
+    setZoneGroup(zone.zoneGroup === 'governorate' ? 'governorate' : 'aden');
+    setFarzaName(zone.farzaName || '');
     setIsModalOpen(true);
   };
 
@@ -97,6 +104,8 @@ export const ShippingTab: React.FC = () => {
               sortOrder,
               isActive,
               notes: notes.trim() || undefined,
+              zoneGroup,
+              farzaName: farzaName.trim() || undefined,
             }
           : z
       );
@@ -111,6 +120,8 @@ export const ShippingTab: React.FC = () => {
         sortOrder,
         isActive,
         notes: notes.trim() || undefined,
+        zoneGroup,
+        farzaName: farzaName.trim() || undefined,
       };
       updatedZones = [...zones, newZone];
     }
@@ -172,10 +183,10 @@ export const ShippingTab: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
             <Truck className="w-6 h-6 text-pink-500" />
-            <span>مناطق ورسوم التوصيل (عدن)</span>
+            <span>مناطق ورسوم التوصيل (عدن والمحافظات اليمنية)</span>
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            إدارة نقاط الانطلاق، المديريات، أسعار الشحن، ومدة التوصيل لجميع مناطق عدن
+            إدارة توصيل مديريات عدن والشحن لجميع المحافظات اليمنية برسوم الفرزات المعتمدة
           </p>
         </div>
 
@@ -232,9 +243,45 @@ export const ShippingTab: React.FC = () => {
         </div>
       </div>
 
+      {/* Filter Tabs: All / Aden / Yemeni Governorates */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'all' as const, label: `الكل (${zones.length})` },
+          {
+            id: 'aden' as const,
+            label: `مديريات عدن (${zones.filter((z) => z.zoneGroup !== 'governorate').length})`,
+          },
+          {
+            id: 'governorate' as const,
+            label: `المحافظات والفرزات (${zones.filter((z) => z.zoneGroup === 'governorate').length})`,
+          },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setFilterGroup(tab.id)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+              filterGroup === tab.id
+                ? 'bg-pink-600 text-white border-pink-500 shadow'
+                : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-pink-500/40'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* Zones Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {zones.map((zone) => (
+        {zones
+          .filter((z) =>
+            filterGroup === 'all'
+              ? true
+              : filterGroup === 'governorate'
+              ? z.zoneGroup === 'governorate'
+              : z.zoneGroup !== 'governorate'
+          )
+          .map((zone) => (
           <div
             key={zone.id}
             className={`rounded-2xl border p-4 flex flex-col justify-between space-y-3 transition ${
@@ -285,8 +332,14 @@ export const ShippingTab: React.FC = () => {
                 </div>
               </div>
 
+              {zone.farzaName && (
+                <p className="text-[11px] font-bold text-amber-300 mt-2">
+                  الفرزة / النقل: {zone.farzaName}
+                </p>
+              )}
+
               {zone.estimatedTimeText && (
-                <p className="text-[11px] text-zinc-400 mt-2">
+                <p className="text-[11px] text-zinc-400 mt-1.5">
                   ⏱ {zone.estimatedTimeText}
                 </p>
               )}
@@ -338,14 +391,38 @@ export const ShippingTab: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveZone} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-zinc-400 mb-1">تصنيف المنطقة</label>
+                  <select
+                    value={zoneGroup}
+                    onChange={(e) => setZoneGroup(e.target.value as 'aden' | 'governorate')}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500"
+                  >
+                    <option value="aden">داخل عدن (مندوب / فرع)</option>
+                    <option value="governorate">محافظة (فرزة معتمدة)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">اسم الفرزة / النقل (اختياري)</label>
+                  <input
+                    type="text"
+                    value={farzaName}
+                    onChange={(e) => setFarzaName(e.target.value)}
+                    placeholder="مثال: فرزة حضرموت — النقل الجماعي"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block text-zinc-400 mb-1">اسم المنطقة / المديرية *</label>
+                <label className="block text-zinc-400 mb-1">اسم المنطقة / المديرية / المحافظة *</label>
                 <input
                   type="text"
                   required
                   value={zoneName}
                   onChange={(e) => setZoneName(e.target.value)}
-                  placeholder="مثال: خور مكسر، كريتر، المعلا..."
+                  placeholder="مثال: خور مكسر، تعز، صنعاء، المكلا..."
                   className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-pink-500"
                 />
               </div>

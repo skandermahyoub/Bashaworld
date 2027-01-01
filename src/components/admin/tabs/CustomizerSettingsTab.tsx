@@ -134,11 +134,11 @@ export const CustomizerSettingsTab: React.FC = () => {
     }));
   };
 
-  const handleNestedRateChange = (currency: 'YER' | 'SAR' | 'USD', rate: number) => {
+  const handleNestedRateChange = (currency: 'YER' | 'YER_OLD' | 'SAR' | 'USD', rate: number) => {
     setForm((prev) => ({
       ...prev,
       exchangeRates: {
-        ...(prev.exchangeRates || { YER: 1, SAR: 430, USD: 1630 }),
+        ...(prev.exchangeRates || { YER: 1, YER_OLD: 3.07, SAR: 430, USD: 1630 }),
         [currency]: rate,
       },
     }));
@@ -793,12 +793,12 @@ export const CustomizerSettingsTab: React.FC = () => {
           </div>
 
           <p className="text-zinc-400 leading-relaxed">
-            العملة الأساسية لمتجر خور مكسر هي <strong>الريال اليمني (ر.ي)</strong>، مع تحويل فوري ودقيق للريال السعودي والدولار الأمريكي حسب سعر الصرف المحدد هنا:
+            العملة الأساسية لمتجر خور مكسر هي <strong>الريال اليمني الجديد (عدن)</strong>، مع تحويل فوري ودقيق للريال اليمني القديم والريال السعودي والدولار الأمريكي حسب أسعار الصرف المحددة هنا:
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
-              <span className="font-bold text-white block">الريال اليمني (YER):</span>
+              <span className="font-bold text-white block">الريال اليمني الجديد (YER — عدن):</span>
               <input
                 type="number"
                 disabled
@@ -806,6 +806,23 @@ export const CustomizerSettingsTab: React.FC = () => {
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-zinc-400 font-mono"
               />
               <span className="text-[10px] text-emerald-400">العملة الأساسية (المرجع)</span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
+              <span className="font-bold text-white block">سعر صرف الريال اليمني القديم (YER_OLD):</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0.1"
+                value={form.exchangeRates?.YER_OLD ?? 3.07}
+                onChange={(e) => handleNestedRateChange('YER_OLD', parseFloat(e.target.value) || 3.07)}
+                placeholder="3.07"
+                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-amber-400 font-mono font-bold focus:outline-none focus:border-pink-500"
+              />
+              <span className="text-[10px] text-zinc-400 block">
+                1 ريال قديم = {form.exchangeRates?.YER_OLD ?? 3.07} ريال جديد
+                {` · يعادل تقريباً ${Math.round((form.exchangeRates?.SAR || 430) / (form.exchangeRates?.YER_OLD || 3.07))} ر.ي قديم / ر.س`}
+              </span>
             </div>
 
             <div className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
@@ -817,7 +834,7 @@ export const CustomizerSettingsTab: React.FC = () => {
                 placeholder="430"
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-pink-400 font-mono font-bold focus:outline-none focus:border-pink-500"
               />
-              <span className="text-[10px] text-zinc-400">1 ريال سعودي = {form.exchangeRates?.SAR || 430} ريال يمني</span>
+              <span className="text-[10px] text-zinc-400">1 ريال سعودي = {form.exchangeRates?.SAR || 430} ريال يمني جديد</span>
             </div>
 
             <div className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
@@ -829,14 +846,14 @@ export const CustomizerSettingsTab: React.FC = () => {
                 placeholder="1630"
                 className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-pink-400 font-mono font-bold focus:outline-none focus:border-pink-500"
               />
-              <span className="text-[10px] text-zinc-400">1 دولار = {form.exchangeRates?.USD || 1630} ريال يمني</span>
+              <span className="text-[10px] text-zinc-400">1 دولار = {form.exchangeRates?.USD || 1630} ريال يمني جديد</span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <span className="font-bold text-zinc-300">العملة الافتراضية لعرض الأسعار للعملاء:</span>
-            <div className="flex items-center gap-2">
-              {(['YER', 'SAR', 'USD'] as const).map((curr) => {
+            <div className="flex flex-wrap items-center gap-2">
+              {(['YER', 'YER_OLD', 'SAR', 'USD'] as const).map((curr) => {
                 const isSelected = (form.activeCurrency || activeCurrency) === curr;
                 return (
                   <button
@@ -852,7 +869,13 @@ export const CustomizerSettingsTab: React.FC = () => {
                         : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
                     }`}
                   >
-                    {curr === 'YER' ? 'الريال اليمني (ر.ي)' : curr === 'SAR' ? 'الريال السعودي (ر.س)' : 'الدولار ($)'}
+                    {curr === 'YER'
+                      ? 'ريال يمني جديد (ر.ي)'
+                      : curr === 'YER_OLD'
+                      ? 'ريال يمني قديم'
+                      : curr === 'SAR'
+                      ? 'الريال السعودي (ر.س)'
+                      : 'الدولار ($)'}
                   </button>
                 );
               })}

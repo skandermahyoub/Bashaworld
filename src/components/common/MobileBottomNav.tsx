@@ -15,7 +15,9 @@ export const MobileBottomNav: React.FC = () => {
   const {
     mainView,
     setMainView,
+    selectedStore,
     setSelectedStore,
+    selectedCategory,
     setSelectedCategory,
     cart,
     wishlistIds,
@@ -34,7 +36,11 @@ export const MobileBottomNav: React.FC = () => {
       key: 'home',
       label: 'الرئيسية',
       icon: Home,
-      isActive: mainView === 'storefront' && !isCartDrawerOpen,
+      isActive:
+        mainView === 'storefront' &&
+        selectedStore === 'all' &&
+        selectedCategory === 'all' &&
+        !isCartDrawerOpen,
       badge: 0,
       onClick: () => {
         setIsCartDrawerOpen(false);

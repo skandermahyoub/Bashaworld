@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { CurrencyCode } from '../../types';
 
 export const AnnouncementBar: React.FC = () => {
   const {
@@ -30,7 +31,7 @@ export const AnnouncementBar: React.FC = () => {
 
   const announcementText =
     settings.headerAnnouncement ||
-    '📍 فرعنا في عدن - خور مكسر | خدمة التوصيل متوفرة لجميع مديريات عدن | الدفع عبر كافة المحافظ الرقمية (الكريمي، جوالي، ون كاش، فلوسك، القطيبي)';
+    '📍 فرعنا في عدن - خور مكسر | توصيل فوري لجميع مديريات عدن وشحن لكل المحافظات اليمنية عبر الفرزات المعتمدة | الدفع عبر كافة المحافظ الرقمية (الكريمي، جوالي، ون كاش، فلوسك، القطيبي)';
 
   const cleanWhatsapp = (settings.whatsapp || '967777313313').replace(/\D/g, '');
 
@@ -44,10 +45,11 @@ export const AnnouncementBar: React.FC = () => {
             <Coins className="w-3.5 h-3.5" />
             <select
               value={activeCurrency}
-              onChange={(e) => setActiveCurrency(e.target.value as 'YER' | 'SAR' | 'USD')}
+              onChange={(e) => setActiveCurrency(e.target.value as CurrencyCode)}
               className="bg-transparent text-white font-extrabold focus:outline-none cursor-pointer text-[11px]"
             >
-              <option value="YER" className="bg-zinc-900 text-white">ر.ي (يمني)</option>
+              <option value="YER" className="bg-zinc-900 text-white">ر.ي جديد (عدن)</option>
+              <option value="YER_OLD" className="bg-zinc-900 text-white">ر.ي قديم</option>
               <option value="SAR" className="bg-zinc-900 text-white">ر.س (سعودي)</option>
               <option value="USD" className="bg-zinc-900 text-white">$ (دولار)</option>
             </select>

@@ -16,6 +16,7 @@ import {
   User,
   CashierShift,
   AppSettings,
+  CurrencyCode,
 } from '../types';
 import { StorageService } from '../services/storage';
 import { testSupabaseConnection } from '../services/supabase';
@@ -83,9 +84,9 @@ interface AppContextType {
 
   themeMode: 'dark' | 'light';
   toggleThemeMode: () => void;
-  activeCurrency: 'YER' | 'SAR' | 'USD';
-  setActiveCurrency: (currency: 'YER' | 'SAR' | 'USD') => void;
-  formatPrice: (amountInYER: number, forcedCurrency?: 'YER' | 'SAR' | 'USD') => string;
+  activeCurrency: CurrencyCode;
+  setActiveCurrency: (currency: CurrencyCode) => void;
+  formatPrice: (amountInYER: number, forcedCurrency?: CurrencyCode) => string;
 
   currentUser: User;
   switchUser: (userId: string) => void;
@@ -393,17 +394,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [themeMode]);
 
-  const [activeCurrency, setActiveCurrencyState] = useState<'YER' | 'SAR' | 'USD'>(() => {
+  const [activeCurrency, setActiveCurrencyState] = useState<CurrencyCode>(() => {
     try {
       const saved = localStorage.getItem('albasha_active_currency');
-      if (saved === 'YER' || saved === 'SAR' || saved === 'USD') return saved;
+      if (saved === 'YER' || saved === 'YER_OLD' || saved === 'SAR' || saved === 'USD') return saved;
       return settings.activeCurrency || 'YER';
     } catch {
       return 'YER';
     }
   });
 
-  const setActiveCurrency = useCallback((currency: 'YER' | 'SAR' | 'USD') => {
+  const setActiveCurrency = useCallback((currency: CurrencyCode) => {
     setActiveCurrencyState(currency);
     try {
       localStorage.setItem('albasha_active_currency', currency);
@@ -411,9 +412,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const formatPrice = useCallback(
-    (amountInYER: number, forcedCurrency?: 'YER' | 'SAR' | 'USD') => {
+    (amountInYER: number, forcedCurrency?: CurrencyCode) => {
       const curr = forcedCurrency || activeCurrency;
-      const rates = settings.exchangeRates || { YER: 1, SAR: 430, USD: 1630 };
+      const rates = settings.exchangeRates || { YER: 1, YER_OLD: 3.07, SAR: 430, USD: 1630 };
+      if (curr === 'YER_OLD') {
+        const oldRate = rates.YER_OLD && rates.YER_OLD > 0 ? rates.YER_OLD : 3.07;
+        const val = amountInYER / oldRate;
+        return `${Math.round(val).toLocaleString('ar-YE')} ر.ي قديم`;
+      }
       if (curr === 'SAR') {
         const val = amountInYER / (rates.SAR || 430);
         const rounded = Math.round(val * 100) / 100;

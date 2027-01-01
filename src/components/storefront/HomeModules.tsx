@@ -54,6 +54,12 @@ import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 import { ProductImage } from '../common/MissingProductImage';
 import { isMissingProductPhoto } from '../../utils/productImage';
 import {
+  applyImgFallback,
+  BUNDLED_HERO_OFFERS,
+  getBundledStoreBanner,
+  resolveStoreBannerImage,
+} from '../../utils/bundledAssets';
+import {
   applyArticleSeo,
   applyDefaultStorefrontSeo,
   getArticleShareUrl,
@@ -195,7 +201,11 @@ export const DepartmentCarouselsSection: React.FC = () => {
                   const realPhotoProduct = catProducts.find(
                     (p) => !isMissingProductPhoto(p.mainImage)
                   );
-                  const previewImg = realPhotoProduct?.mainImage || catProducts[0]?.mainImage || store.coverImage;
+                  const rawPreviewImg =
+                    realPhotoProduct?.mainImage || catProducts[0]?.mainImage || store.coverImage;
+                  const previewImg = isMissingProductPhoto(rawPreviewImg)
+                    ? resolveStoreBannerImage(store.id, rawPreviewImg)
+                    : rawPreviewImg;
 
                   return (
                     <button
@@ -211,6 +221,7 @@ export const DepartmentCarouselsSection: React.FC = () => {
                         <img
                           src={previewImg}
                           alt={cat.nameAr}
+                          onError={(e) => applyImgFallback(e, getBundledStoreBanner(store.id))}
                           className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
@@ -287,10 +298,10 @@ export const OffersSection: React.FC = () => {
         {offers.map((offer) => {
           const storeObj = stores.find((s) => s.id === offer.storeId);
           const offerTheme = getStoreTheme(offer.storeId);
-          const bgImg =
-            offer.bannerImage ||
-            storeObj?.coverImage ||
-            '/assets/images/hero_offers_royal_1797243674864.jpg';
+          const bgImg = resolveStoreBannerImage(
+            offer.storeId,
+            offer.bannerImage || storeObj?.coverImage || BUNDLED_HERO_OFFERS
+          );
 
           return (
             <div
@@ -305,6 +316,7 @@ export const OffersSection: React.FC = () => {
               <img
                 src={bgImg}
                 alt={offer.title}
+                onError={(e) => applyImgFallback(e, BUNDLED_HERO_OFFERS)}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/95 via-zinc-950/70 to-black/30" />
@@ -852,6 +864,7 @@ export const MagazineSection: React.FC = () => {
                   <img
                     src={article.coverImage}
                     alt={article.title}
+                    onError={(e) => applyImgFallback(e, getBundledStoreBanner(article.storeId))}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
@@ -914,6 +927,9 @@ export const MagazineSection: React.FC = () => {
                 <img
                   src={activeArticle.coverImage}
                   alt={activeArticle.title}
+                  onError={(e) =>
+                    applyImgFallback(e, getBundledStoreBanner(activeArticle.storeId))
+                  }
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/50 to-transparent" />
@@ -1264,7 +1280,7 @@ export const PromoAdBannerSection: React.FC<{ onBrowseOffers?: () => void }> = (
     <section id="promo-ad-section" className="max-w-7xl mx-auto px-3 sm:px-6 pt-10 w-full">
       <div className="relative rounded-3xl overflow-hidden border border-zinc-200 dark:border-zinc-800 shadow-xl min-h-[220px] sm:min-h-[260px] flex items-center">
         <img
-          src="/assets/images/hero_slide_offers_1798544753905.jpg"
+          src={BUNDLED_HERO_OFFERS}
           alt="إعلان وعروض عالم الباشا عدن"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />

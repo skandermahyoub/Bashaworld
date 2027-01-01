@@ -104,9 +104,12 @@ export const CartDrawer: React.FC = () => {
   if (!isCartDrawerOpen) return null;
 
   const activeZones = (settings.shippingZones || []).filter((z) => z.isActive);
+  const adenZones = activeZones.filter((z) => z.zoneGroup !== 'governorate');
+  const governorateZones = activeZones.filter((z) => z.zoneGroup === 'governorate');
   const activeWallets = (settings.paymentWallets || []).filter((w) => w.isActive);
 
   const selectedZone = activeZones.find((z) => z.id === selectedZoneId) || activeZones[0];
+  const isGovernorateShipping = selectedZone?.zoneGroup === 'governorate';
   const selectedWallet = activeWallets.find((w) => w.id === selectedWalletId) || activeWallets[0];
 
   const requiresTransferProof =
@@ -114,7 +117,7 @@ export const CartDrawer: React.FC = () => {
 
   const isFreeShipping =
     (appliedCoupon?.discountType === 'free_shipping' && cartSubtotal >= (appliedCoupon?.minOrder || 0)) ||
-    (cartSubtotal >= settings.freeShippingThreshold && cartSubtotal > 0) ||
+    (!isGovernorateShipping && cartSubtotal >= settings.freeShippingThreshold && cartSubtotal > 0) ||
     selectedZone?.deliveryFee === 0;
 
   const effectiveShippingFee = isFreeShipping
@@ -232,7 +235,9 @@ export const CartDrawer: React.FC = () => {
           customerName: fullName.trim(),
           customerPhone: phone.trim(),
           customerAddress: address.trim(),
-          customerCity: city,
+          customerCity: isGovernorateShipping
+            ? selectedZone?.zoneName.split('(')[0].trim() || city
+            : city,
           customerArea: selectedZone?.zoneName || 'عدن - خور مكسر',
           customerNotes: notes.trim() || undefined,
           customerLocation,
@@ -532,12 +537,29 @@ ${order.customerNotes ? `ملاحظات: ${order.customerNotes}` : ''}`;
                   onChange={(e) => setSelectedZoneId(e.target.value)}
                   className="w-full bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500 text-xs"
                 >
-                  {activeZones.map((zone) => (
-                    <option key={zone.id} value={zone.id}>
-                      {zone.zoneName} — {zone.deliveryFee === 0 ? 'مجاناً' : formatPrice(zone.deliveryFee)} ({zone.estimatedHours})
-                    </option>
-                  ))}
+                  <optgroup label="داخل عدن — توصيل مباشر بالمندوب / استلام من الفرع">
+                    {adenZones.map((zone) => (
+                      <option key={zone.id} value={zone.id}>
+                        {zone.zoneName} — {zone.deliveryFee === 0 ? 'مجاناً' : formatPrice(zone.deliveryFee)} ({zone.estimatedHours})
+                      </option>
+                    ))}
+                  </optgroup>
+                  {governorateZones.length > 0 && (
+                    <optgroup label="المحافظات اليمنية — شحن عبر الفرزات المعتمدة من عدن">
+                      {governorateZones.map((zone) => (
+                        <option key={zone.id} value={zone.id}>
+                          {zone.zoneName} — {zone.deliveryFee === 0 ? 'مجاناً' : formatPrice(zone.deliveryFee)} ({zone.estimatedHours})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                {isGovernorateShipping && selectedZone && (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 rounded-xl px-3 py-2">
+                    <strong>شحن عبر الفرزة المعتمدة:</strong>{' '}
+                    {selectedZone.farzaName || 'فرزة النقل المعتمدة من عدن'} · رسوم الفرزة للطرد العادي (التوصيل المجاني داخل عدن لا يشمل الشحن بين المحافظات).
+                  </p>
+                )}
               </div>
 
               <div>

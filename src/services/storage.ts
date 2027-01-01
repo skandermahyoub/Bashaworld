@@ -1209,10 +1209,25 @@ export class StorageService {
         saved.paymentWallets && saved.paymentWallets.length > 0
           ? saved.paymentWallets
           : DEFAULT_SETTINGS.paymentWallets,
-      shippingZones:
-        saved.shippingZones && saved.shippingZones.length > 0
-          ? saved.shippingZones
-          : DEFAULT_SETTINGS.shippingZones,
+      shippingZones: (() => {
+        const defaults = DEFAULT_SETTINGS.shippingZones || [];
+        const savedZones = saved.shippingZones && saved.shippingZones.length > 0 ? saved.shippingZones : null;
+        if (!savedZones) return defaults;
+        const existingIds = new Set(savedZones.map((z) => z.id));
+        const normalizedSaved = savedZones.map((z) => {
+          if (z.zoneGroup) return z;
+          const match = defaults.find((d) => d.id === z.id);
+          return match?.zoneGroup
+            ? { ...z, zoneGroup: match.zoneGroup, farzaName: z.farzaName || match.farzaName }
+            : z;
+        });
+        const missingGovernorates = defaults.filter(
+          (d) => d.zoneGroup === 'governorate' && !existingIds.has(d.id)
+        );
+        return [...normalizedSaved, ...missingGovernorates].sort(
+          (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+        );
+      })(),
       heroSlides: (
         saved.heroSlides && saved.heroSlides.length > 0 && !hasLegacyThreeSlides
           ? saved.heroSlides

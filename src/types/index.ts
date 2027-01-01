@@ -590,7 +590,11 @@ export interface ShippingZone {
   isActive: boolean;
   sortOrder: number;
   notes?: string;
+  zoneGroup?: 'aden' | 'governorate';
+  farzaName?: string;
 }
+
+export type CurrencyCode = 'YER' | 'YER_OLD' | 'SAR' | 'USD';
 
 export interface HeroSlide {
   id: string;
@@ -630,9 +634,10 @@ export interface AppSettings {
   district?: string;
   branchOrigin?: string;
   currency: string;
-  activeCurrency?: 'YER' | 'SAR' | 'USD';
+  activeCurrency?: CurrencyCode;
   exchangeRates?: {
     YER: number;
+    YER_OLD?: number;
     SAR: number;
     USD: number;
   };

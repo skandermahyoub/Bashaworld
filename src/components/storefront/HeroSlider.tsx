@@ -13,6 +13,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { HeroSlide, StoreId } from '../../types';
 import { getStoreTheme } from '../../utils/storeThemes';
+import {
+  applyImgFallback,
+  getHeroSlideFallback,
+  resolveHeroSlideImage,
+} from '../../utils/bundledAssets';
 
 interface HeroSliderProps {
   slides?: HeroSlide[];
@@ -102,8 +107,11 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({ slides: propSlides }) =>
               }`}
             >
               <img
-                src={slide.image}
+                src={resolveHeroSlideImage(slide.id, slide.image, slide.targetStoreId)}
                 alt={slide.title}
+                onError={(e) =>
+                  applyImgFallback(e, getHeroSlideFallback(slide.id, slide.targetStoreId))
+                }
                 className="w-full h-full object-cover object-center"
               />
               {/* Royal Cinema Vignette */}

@@ -20,6 +20,11 @@ import {
 import { useApp } from '../../context/AppContext';
 import { StorageService } from '../../services/storage';
 import { getStoreTheme } from '../../utils/storeThemes';
+import {
+  applyImgFallback,
+  getBundledStoreBanner,
+  resolveStoreBannerImage,
+} from '../../utils/bundledAssets';
 import { HeroSlider } from './HeroSlider';
 import { NewsTickerBar } from './NewsTickerBar';
 import { ProductCard } from './ProductCard';
@@ -166,8 +171,14 @@ export const StorefrontHome: React.FC = () => {
           <section className="relative w-full min-h-[210px] sm:min-h-[280px] flex items-center overflow-hidden border-b border-zinc-200 dark:border-zinc-800">
             <div className="absolute inset-0 z-0">
               <img
-                src={activeStoreObj ? activeStoreObj.coverImage : '/assets/images/hero_welcome_albasha_1797243673890.jpg'}
+                src={resolveStoreBannerImage(
+                  activeStoreObj?.id || selectedStore,
+                  activeStoreObj?.coverImage
+                )}
                 alt={activeStoreObj?.nameAr || 'عالم الباشا'}
+                onError={(e) =>
+                  applyImgFallback(e, getBundledStoreBanner(activeStoreObj?.id || selectedStore))
+                }
                 className="w-full h-full object-cover object-center filter brightness-[0.35] scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />

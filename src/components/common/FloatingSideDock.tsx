@@ -11,6 +11,7 @@ import React, { useState } from 'react';
 import { Sun, Moon, Search, Coins, Check, MessageCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { CurrencyCode } from '../../types';
 
 export const FloatingSideDock: React.FC = () => {
   const {
@@ -28,11 +29,14 @@ export const FloatingSideDock: React.FC = () => {
   // Keep POS & Admin workspace uncluttered
   if (mainView === 'pos' || mainView === 'admin') return null;
 
-  const currencies: Array<{ code: 'YER' | 'SAR' | 'USD'; label: string; short: string }> = [
-    { code: 'YER', label: 'ريال يمني (ر.ي)', short: 'YER' },
+  const currencies: Array<{ code: CurrencyCode; label: string; short: string }> = [
+    { code: 'YER', label: 'ريال يمني جديد (ر.ي)', short: 'YER' },
+    { code: 'YER_OLD', label: 'ريال يمني قديم (ر.ق)', short: 'قديم' },
     { code: 'SAR', label: 'ريال سعودي (ر.س)', short: 'SAR' },
     { code: 'USD', label: 'دولار أمريكي ($)', short: 'USD' },
   ];
+  const activeCurrencyShort =
+    currencies.find((c) => c.code === activeCurrency)?.short || activeCurrency;
 
   const whatsappDirectUrl = `https://wa.me/${(settings.whatsapp || '967777313313').replace(/\D/g, '') || '967777313313'}?text=${encodeURIComponent(
     'مرحبًا عالم الباشا، أود الاستفسار عن منتجاتكم وخدماتكم.'
@@ -74,7 +78,7 @@ export const FloatingSideDock: React.FC = () => {
           >
             <Coins className="w-3.5 h-3.5 text-white" />
             <span className="text-[8px] font-black leading-none mt-0.5 tracking-tighter text-white">
-              {activeCurrency}
+              {activeCurrencyShort}
             </span>
           </button>
 
