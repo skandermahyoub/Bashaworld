@@ -41,6 +41,7 @@ export type AdminTab =
   | 'hero_slides'
   | 'store_sections'
   | 'coupons'
+  | 'loyalty'
   | 'offers'
   | 'polls'
   | 'magazine'

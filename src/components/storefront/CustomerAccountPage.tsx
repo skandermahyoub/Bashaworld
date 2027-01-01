@@ -35,6 +35,11 @@ import { buildPriceInquiryWhatsAppUrl, isPriceOnRequest } from '../../utils/prod
 import { ProductLogoWatermark } from '../common/ProductLogoWatermark';
 import { ProductImage } from '../common/MissingProductImage';
 import { isMissingProductPhoto } from '../../utils/productImage';
+import {
+  getEffectiveLoyaltyConfig,
+  getNextTierProgress,
+  getSortedTiers,
+} from '../../utils/loyaltyEngine';
 
 export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist' }> = ({
   initialTab = 'account',
@@ -120,11 +125,18 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     }
   };
 
-  const tierLabels: Record<string, { label: string; badge: string }> = {
-    vip: { label: 'عضوية VIP ملكية', badge: 'bg-pink-500/20 text-pink-600 dark:text-pink-300 border-pink-500/40' },
-    gold: { label: 'العضوية المميزة', badge: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35' },
-    silver: { label: 'العضوية الفضية', badge: 'bg-zinc-400/20 text-zinc-700 dark:text-zinc-200 border-zinc-400/40' },
-    bronze: { label: 'عضوية البداية', badge: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300 border-zinc-500/30' },
+  const loyaltyConfig = useMemo(() => getEffectiveLoyaltyConfig(settings), [settings]);
+  const sortedTiers = useMemo(() => getSortedTiers(loyaltyConfig), [loyaltyConfig]);
+  const nextTierProgress = useMemo(
+    () => (customerProfile ? getNextTierProgress(customerProfile.totalSpent, loyaltyConfig) : null),
+    [customerProfile, loyaltyConfig]
+  );
+
+  const tierStyles: Record<string, string> = {
+    vip: 'bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/40',
+    gold: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',
+    silver: 'bg-zinc-400/20 text-zinc-700 dark:text-zinc-200 border-zinc-400/40',
+    bronze: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300 border-zinc-500/30',
   };
 
   return (
@@ -545,32 +557,184 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
 
             {/* Loyalty Card */}
             {customerProfile && (
-              <div className="p-6 rounded-3xl bg-gradient-to-br from-pink-500/10 via-white to-zinc-50 dark:from-pink-500/15 dark:via-zinc-900 dark:to-zinc-900 border border-pink-500/30 grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
-                <div className="sm:col-span-2 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-pink-600 dark:text-pink-400" />
-                    <h2 className="text-base font-black text-zinc-900 dark:text-white">{customerProfile.name}</h2>
+              <div className="p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-pink-500/30 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-pink-600 dark:text-pink-400 shrink-0" />
+                      <h2 className="text-base font-black text-zinc-900 dark:text-white">{customerProfile.name}</h2>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
+                          tierStyles[nextTierProgress?.currentTier.id || customerProfile.tier] || tierStyles.bronze
+                        }`}
+                      >
+                        {nextTierProgress?.currentTier.nameAr || 'عضوية البداية'}
+                      </span>
+                      {loyaltyConfig.enabled && nextTierProgress && (
+                        <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 font-mono">
+                          مضاعف النقاط {nextTierProgress.currentTier.earnMultiplier}×
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <span
-                    className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                      tierLabels[customerProfile.tier]?.badge || tierLabels.bronze.badge
-                    }`}
-                  >
-                    {tierLabels[customerProfile.tier]?.label || 'عضوية البداية'}
-                  </span>
+                  <div>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                      رصيد {loyaltyConfig.programTitle}
+                    </span>
+                    <span className="text-2xl font-black text-pink-600 dark:text-pink-400 font-mono tabular-nums">
+                      {customerProfile.loyaltyPoints.toLocaleString()} {loyaltyConfig.pointUnitName}
+                    </span>
+                    {loyaltyConfig.enabled && customerProfile.loyaltyPoints > 0 && (
+                      <span className="block text-[10px] text-zinc-500 dark:text-zinc-400 font-mono">
+                        تعادل خصماً بقيمة {formatPrice(Math.floor(customerProfile.loyaltyPoints * loyaltyConfig.redeemPointValue))}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">إجمالي المشتريات</span>
+                    <span className="text-lg font-black text-zinc-900 dark:text-white font-mono tabular-nums">
+                      {formatPrice(customerProfile.totalSpent)}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">رصيد نقاط الولاء</span>
-                  <span className="text-2xl font-black text-pink-600 dark:text-pink-400 font-mono">
-                    {customerProfile.loyaltyPoints} نقطة
-                  </span>
+
+                {loyaltyConfig.enabled && nextTierProgress && (
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-600 dark:text-zinc-300 font-bold">
+                        {nextTierProgress.nextTier
+                          ? `المتبقي للوصول إلى ${nextTierProgress.nextTier.nameAr}: ${formatPrice(nextTierProgress.remainingToNext)}`
+                          : 'تهانينا! لقد وصلت إلى أعلى فئة في برنامج الولاء'}
+                      </span>
+                      <span className="font-mono font-bold text-pink-600 dark:text-pink-400">
+                        {nextTierProgress.progressPercent}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                      <div
+                        className="h-full bg-pink-600 rounded-full transition-all duration-300"
+                        style={{ width: `${nextTierProgress.progressPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dynamic Loyalty Program Rules, Tiers & Terms */}
+            {loyaltyConfig.enabled && (
+              <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-zinc-900 dark:text-white flex items-center gap-2">
+                      <Award className="w-4 h-4 text-pink-600 dark:text-pink-400" />
+                      <span>{loyaltyConfig.programTitle}</span>
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                      {loyaltyConfig.programSubtitle}
+                    </p>
+                  </div>
+                  {loyaltyConfig.welcomeBonusPoints > 0 && (
+                    <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0">
+                      مكافأة أول طلب: +{loyaltyConfig.welcomeBonusPoints} {loyaltyConfig.pointUnitName}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">إجمالي المشتريات</span>
-                  <span className="text-lg font-black text-zinc-900 dark:text-white font-mono">
-                    {formatPrice(customerProfile.totalSpent)}
-                  </span>
+
+                {/* Valuation & Conditions Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-1">آلية كسب النقاط</span>
+                    <p className="font-bold text-zinc-900 dark:text-white">
+                      كل {formatPrice(loyaltyConfig.earnSpendAmount)} ={' '}
+                      <span className="text-pink-600 dark:text-pink-400 font-mono">
+                        {loyaltyConfig.earnPointsPerStep} {loyaltyConfig.pointUnitName}
+                      </span>
+                    </p>
+                    {loyaltyConfig.minOrderToEarn > 0 && (
+                      <p className="text-[10px] text-zinc-500 mt-1">
+                        للأوامر بقيمة {formatPrice(loyaltyConfig.minOrderToEarn)} فأكثر
+                      </p>
+                    )}
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-1">قيمة استبدال النقاط</span>
+                    <p className="font-bold text-zinc-900 dark:text-white">
+                      كل 1 {loyaltyConfig.pointUnitName} ={' '}
+                      <span className="text-emerald-600 dark:text-emerald-400 font-mono">
+                        {formatPrice(loyaltyConfig.redeemPointValue)}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      أدنى رصيد للاستبدال: {loyaltyConfig.minPointsToRedeem} {loyaltyConfig.pointUnitName}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-1">شروط الاستبدال</span>
+                    <p className="font-bold text-zinc-900 dark:text-white">
+                      حد أقصى {loyaltyConfig.maxRedeemPercentOfOrder}% من قيمة الطلب
+                    </p>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      {loyaltyConfig.minOrderToRedeem > 0
+                        ? `أدنى طلب للاستبدال: ${formatPrice(loyaltyConfig.minOrderToRedeem)}`
+                        : 'بدون حد أدنى لقيمة الطلب'}{' '}
+                      · {loyaltyConfig.allowWithCoupons ? 'يُدمج مع الكوبونات' : 'لا يُدمج مع الكوبونات'}
+                    </p>
+                  </div>
                 </div>
+
+                {/* Membership Tiers */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {sortedTiers.map((tier) => {
+                    const isCurrent = nextTierProgress?.currentTier.id === tier.id;
+                    return (
+                      <div
+                        key={tier.id}
+                        className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                          isCurrent
+                            ? 'bg-pink-500/10 border-pink-500/40'
+                            : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-zinc-900 dark:text-white">{tier.nameAr}</span>
+                          <span className="font-mono font-black text-pink-600 dark:text-pink-400">
+                            {tier.earnMultiplier}×
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+                          {tier.minTotalSpent === 0 ? 'فورية من أول طلب' : `من ${formatPrice(tier.minTotalSpent)}`}
+                        </p>
+                        <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                          {tier.perkSummary}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Owner-defined Terms & Conditions */}
+                {loyaltyConfig.termsAndConditions.length > 0 && (
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                    <h4 className="text-xs font-extrabold text-zinc-800 dark:text-zinc-200">
+                      شروط وأحكام برنامج الولاء
+                    </h4>
+                    <ul className="space-y-1.5 text-[11px] text-zinc-600 dark:text-zinc-400 list-disc pr-4">
+                      {loyaltyConfig.termsAndConditions.map((term, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {term}
+                        </li>
+                      ))}
+                    </ul>
+                    {loyaltyConfig.expiryDays > 0 && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 font-bold pt-1">
+                        صلاحية النقاط المكتسبة: {loyaltyConfig.expiryDays} يوماً من تاريخ الكسب.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

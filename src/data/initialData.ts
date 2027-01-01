@@ -28,6 +28,7 @@ import {
   NewsTickerItem,
 } from '../types';
 import { REAL_PRODUCTS_CATALOG } from './realProductsCatalog';
+import { DEFAULT_LOYALTY_CONFIG } from '../utils/loyaltyEngine';
 
 export const INITIAL_STORES: Store[] = [
   {
@@ -1407,7 +1408,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   freeShippingThreshold: 50000, // توصيل مجاني للطلبات فوق 50,000 ريال يمني
   defaultShippingFee: 2000,
   loyaltyPointsRatio: 1000, // 1 point per 1,000 YER spent
-  loyaltyRedeemRatio: 10, // 10 points = 100 YER discount
+  loyaltyRedeemRatio: 10, // 1 point = 10 YER discount
+  loyaltyConfig: DEFAULT_LOYALTY_CONFIG,
   receiptFooterMessage: 'شكرًا لتسوقكم من عالم الباشا - فرع عدن خور مكسر | هاتف: 777313313',
   demoMode: false,
 

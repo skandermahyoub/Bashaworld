@@ -1072,8 +1072,25 @@ declare
   v_cust_row public.customers%rowtype;
   v_cust_exists boolean := false;
   v_cust_id text;
-  v_loyalty_ratio numeric := 500;
-  v_redeem_ratio numeric := 1;
+  v_loyalty_ratio numeric := 1000;
+  v_redeem_ratio numeric := 10;
+  v_loyalty_cfg jsonb := '{}'::jsonb;
+  v_loyalty_enabled boolean := true;
+  v_earn_spend numeric := 1000;
+  v_earn_points_step numeric := 1;
+  v_min_order_earn numeric := 0;
+  v_min_order_redeem numeric := 0;
+  v_min_points_redeem integer := 1;
+  v_max_redeem_pct numeric := 100;
+  v_welcome_bonus integer := 0;
+  v_allow_with_coupons boolean := true;
+  v_earn_on_shipping boolean := false;
+  v_tier_multiplier numeric := 1;
+  v_silver_min numeric := 40000;
+  v_gold_min numeric := 100000;
+  v_vip_min numeric := 250000;
+  v_eligible_earn_amount numeric := 0;
+  v_cust_tier text := 'bronze';
   v_actual_points_used integer := 0;
   v_loyalty_discount numeric := 0;
   v_total numeric := 0;
@@ -1132,8 +1149,28 @@ begin
   from public.app_settings where id = 'global';
   v_default_ship := coalesce((v_settings->>'defaultShippingFee')::numeric, 1500);
   v_free_thresh := coalesce((v_settings->>'freeShippingThreshold')::numeric, 50000);
-  v_loyalty_ratio := greatest(1, coalesce((v_settings->>'loyaltyPointsRatio')::numeric, 500));
-  v_redeem_ratio := greatest(1, coalesce((v_settings->>'loyaltyRedeemRatio')::numeric, 1));
+  v_loyalty_ratio := greatest(1, coalesce((v_settings->>'loyaltyPointsRatio')::numeric, 1000));
+  v_redeem_ratio := greatest(0.1, coalesce((v_settings->>'loyaltyRedeemRatio')::numeric, 10));
+  v_loyalty_cfg := coalesce(v_settings->'loyaltyConfig', '{}'::jsonb);
+  v_loyalty_enabled := coalesce((v_loyalty_cfg->>'enabled')::boolean, true);
+  v_earn_spend := greatest(1, coalesce((v_loyalty_cfg->>'earnSpendAmount')::numeric, v_loyalty_ratio));
+  v_earn_points_step := greatest(1, coalesce((v_loyalty_cfg->>'earnPointsPerStep')::numeric, 1));
+  v_redeem_ratio := greatest(0.1, coalesce((v_loyalty_cfg->>'redeemPointValue')::numeric, v_redeem_ratio));
+  v_min_order_earn := greatest(0, coalesce((v_loyalty_cfg->>'minOrderToEarn')::numeric, 0));
+  v_min_order_redeem := greatest(0, coalesce((v_loyalty_cfg->>'minOrderToRedeem')::numeric, 0));
+  v_min_points_redeem := greatest(1, coalesce((v_loyalty_cfg->>'minPointsToRedeem')::int, 1));
+  v_max_redeem_pct := greatest(1, least(100, coalesce((v_loyalty_cfg->>'maxRedeemPercentOfOrder')::numeric, 100)));
+  v_welcome_bonus := greatest(0, coalesce((v_loyalty_cfg->>'welcomeBonusPoints')::int, 0));
+  v_allow_with_coupons := coalesce((v_loyalty_cfg->>'allowWithCoupons')::boolean, true);
+  v_earn_on_shipping := coalesce((v_loyalty_cfg->>'earnOnShipping')::boolean, false);
+  if jsonb_typeof(v_loyalty_cfg->'tiers') = 'array' then
+    select coalesce((t->>'minTotalSpent')::numeric, 40000) into v_silver_min
+    from jsonb_array_elements(v_loyalty_cfg->'tiers') t where t->>'id' = 'silver' limit 1;
+    select coalesce((t->>'minTotalSpent')::numeric, 100000) into v_gold_min
+    from jsonb_array_elements(v_loyalty_cfg->'tiers') t where t->>'id' = 'gold' limit 1;
+    select coalesce((t->>'minTotalSpent')::numeric, 250000) into v_vip_min
+    from jsonb_array_elements(v_loyalty_cfg->'tiers') t where t->>'id' = 'vip' limit 1;
+  end if;
 
   v_now_iso := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_today := to_char(now() at time zone 'utc', 'YYYY-MM-DD');
@@ -1315,26 +1352,60 @@ begin
   v_requested_points := greatest(0, coalesce((p_order->>'loyaltyPointsUsed')::int, 0));
   if v_cust_exists then
     v_cust_id := v_cust_row.id;
-    if v_requested_points > 0 then
+    v_cust_tier := coalesce(nullif(v_cust_row.data->>'tier', ''), 'bronze');
+    if v_loyalty_enabled
+      and v_requested_points > 0
+      and coalesce((v_cust_row.data->>'loyaltyPoints')::int, 0) >= v_min_points_redeem
+      and v_subtotal >= v_min_order_redeem
+      and (v_allow_with_coupons or v_coupon_code is null)
+    then
       v_actual_points_used := least(v_requested_points, greatest(0, coalesce((v_cust_row.data->>'loyaltyPoints')::int, 0)));
-      v_loyalty_discount := least(greatest(0, v_subtotal - v_coupon_discount), v_actual_points_used * v_redeem_ratio);
-      v_actual_points_used := ceil(v_loyalty_discount / v_redeem_ratio)::int;
+      v_loyalty_discount := least(
+        greatest(0, v_subtotal - v_coupon_discount),
+        floor(greatest(0, v_subtotal - v_coupon_discount) * v_max_redeem_pct / 100),
+        floor(v_actual_points_used * v_redeem_ratio)
+      );
+      if v_loyalty_discount > 0 then
+        v_actual_points_used := least(
+          greatest(0, coalesce((v_cust_row.data->>'loyaltyPoints')::int, 0)),
+          ceil(v_loyalty_discount / greatest(0.1, v_redeem_ratio))::int
+        );
+      else
+        v_actual_points_used := 0;
+      end if;
     end if;
   else
     v_cust_id := 'cust-' || replace(gen_random_uuid()::text, '-', '');
+    v_cust_tier := 'bronze';
+  end if;
+
+  if jsonb_typeof(v_loyalty_cfg->'tiers') = 'array' then
+    select coalesce((t->>'earnMultiplier')::numeric, 1) into v_tier_multiplier
+    from jsonb_array_elements(v_loyalty_cfg->'tiers') t
+    where t->>'id' = v_cust_tier
+    limit 1;
+    v_tier_multiplier := greatest(0.5, coalesce(v_tier_multiplier, 1));
   end if;
 
   v_total := greatest(0, v_subtotal - v_coupon_discount - v_loyalty_discount + v_shipping_fee);
-  v_earned_points := floor(v_total / v_loyalty_ratio)::int;
+  if v_loyalty_enabled and v_subtotal >= v_min_order_earn then
+    v_eligible_earn_amount := case when v_earn_on_shipping then v_total else greatest(0, v_total - v_shipping_fee) end;
+    v_earned_points := floor(floor(v_eligible_earn_amount / v_earn_spend) * v_earn_points_step * v_tier_multiplier)::int;
+    if not v_cust_exists or coalesce((v_cust_row.data->>'ordersCount')::int, 0) = 0 then
+      v_earned_points := v_earned_points + v_welcome_bonus;
+    end if;
+  else
+    v_earned_points := 0;
+  end if;
 
   if v_cust_exists then
     v_new_orders_count := coalesce((v_cust_row.data->>'ordersCount')::int, 0) + 1;
     v_new_spent := coalesce((v_cust_row.data->>'totalSpent')::numeric, 0) + v_total;
     v_new_points := greatest(0, coalesce((v_cust_row.data->>'loyaltyPoints')::int, 0) - v_actual_points_used + v_earned_points);
     v_new_tier := case
-      when v_new_spent >= 250000 then 'vip'
-      when v_new_spent >= 100000 then 'gold'
-      when v_new_spent >= 40000 then 'silver'
+      when v_new_spent >= v_vip_min then 'vip'
+      when v_new_spent >= v_gold_min then 'gold'
+      when v_new_spent >= v_silver_min then 'silver'
       else 'bronze'
     end;
     update public.customers
@@ -1359,9 +1430,9 @@ begin
     where id = v_cust_id;
   else
     v_new_tier := case
-      when v_total >= 250000 then 'vip'
-      when v_total >= 100000 then 'gold'
-      when v_total >= 40000 then 'silver'
+      when v_total >= v_vip_min then 'vip'
+      when v_total >= v_gold_min then 'gold'
+      when v_total >= v_silver_min then 'silver'
       else 'bronze'
     end;
     insert into public.customers (id, phone, data, updated_at)

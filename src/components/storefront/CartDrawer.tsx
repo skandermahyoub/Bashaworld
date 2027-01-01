@@ -34,6 +34,7 @@ import { StorageService, generateUniqueId } from '../../services/storage';
 import { uploadMediaFile } from '../../services/mediaService';
 import { Order, CustomerLocation } from '../../types';
 import { ProductImage } from '../common/MissingProductImage';
+import { evaluateCartLoyalty, getEffectiveLoyaltyConfig } from '../../utils/loyaltyEngine';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -124,13 +125,24 @@ export const CartDrawer: React.FC = () => {
     ? 0
     : selectedZone?.deliveryFee ?? settings.defaultShippingFee;
 
-  // Loyalty Discount Calculation
-  const redeemRatio = settings.loyaltyRedeemRatio || 1;
-  const maxLoyaltyDiscount = matchedCustomer
-    ? Math.min(Math.max(0, cartSubtotal - cartDiscount), matchedCustomer.loyaltyPoints * redeemRatio)
-    : 0;
-  const loyaltyDiscount = useLoyaltyPoints ? maxLoyaltyDiscount : 0;
-  const loyaltyPointsUsed = useLoyaltyPoints ? Math.ceil(loyaltyDiscount / Math.max(1, redeemRatio)) : 0;
+  // Customizable Loyalty Discount & Earned Points Calculation
+  const loyaltyConfig = getEffectiveLoyaltyConfig(settings);
+  const cartStoreIds = cart.map((c) => c.product.storeId);
+  const loyaltyEval = evaluateCartLoyalty({
+    customer: matchedCustomer,
+    cartSubtotal,
+    cartDiscount,
+    shippingFee: effectiveShippingFee,
+    hasCoupon: Boolean(appliedCoupon),
+    cartStoreIds,
+    config: loyaltyConfig,
+    formatPrice,
+  });
+
+  const canApplyLoyalty = loyaltyEval.enabled && loyaltyEval.eligibleToRedeem;
+  const maxLoyaltyDiscount = canApplyLoyalty ? loyaltyEval.maxDiscountYER : 0;
+  const loyaltyDiscount = useLoyaltyPoints && canApplyLoyalty ? maxLoyaltyDiscount : 0;
+  const loyaltyPointsUsed = useLoyaltyPoints && canApplyLoyalty ? loyaltyEval.maxPointsToUse : 0;
 
   const effectiveTotal = Math.max(0, cartSubtotal - cartDiscount - loyaltyDiscount + effectiveShippingFee);
 
@@ -492,31 +504,56 @@ ${order.customerNotes ? `ملاحظات: ${order.customerNotes}` : ''}`;
                 />
               </div>
 
-              {/* Loyalty Points Redemption Banner */}
-              {matchedCustomer && matchedCustomer.loyaltyPoints > 0 && (
-                <div className="p-3 rounded-xl bg-pink-500/10 border border-pink-500/30 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Award className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
-                    <div>
-                      <p className="font-bold text-pink-700 dark:text-pink-300">
-                        لديك {matchedCustomer.loyaltyPoints} نقطة ولاء
-                      </p>
-                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
-                        قيمة الخصم المتاح: {formatPrice(maxLoyaltyDiscount)}
-                      </p>
+              {/* Customizable Loyalty Points Redemption & Earn Preview */}
+              {loyaltyEval.enabled && (matchedCustomer && matchedCustomer.loyaltyPoints > 0 || loyaltyEval.earnedPointsOnOrder > 0) && (
+                <div className="p-3 rounded-xl bg-pink-500/10 border border-pink-500/30 space-y-2">
+                  {matchedCustomer && matchedCustomer.loyaltyPoints > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Award className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-bold text-pink-700 dark:text-pink-300 text-[11px] truncate">
+                            {loyaltyConfig.programTitle} · {matchedCustomer.loyaltyPoints.toLocaleString()} {loyaltyConfig.pointUnitName}
+                          </p>
+                          {canApplyLoyalty ? (
+                            <p className="text-[10px] text-zinc-600 dark:text-zinc-300">
+                              خصم متاح حتى {formatPrice(maxLoyaltyDiscount)} ({loyaltyEval.maxPointsToUse.toLocaleString()} {loyaltyConfig.pointUnitName})
+                              {loyaltyConfig.maxRedeemPercentOfOrder < 100 && ` · سقف ${loyaltyConfig.maxRedeemPercentOfOrder}% من الطلب`}
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                              {loyaltyEval.ineligibleReason}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {canApplyLoyalty && (
+                        <button
+                          type="button"
+                          onClick={() => setUseLoyaltyPoints(!useLoyaltyPoints)}
+                          className={`px-3 py-1.5 rounded-lg font-bold text-[11px] shrink-0 transition ${
+                            useLoyaltyPoints
+                              ? 'bg-pink-600 text-white'
+                              : 'bg-white dark:bg-zinc-800 text-pink-600 dark:text-pink-400 border border-pink-500/30 hover:bg-pink-500/10'
+                          }`}
+                        >
+                          {useLoyaltyPoints ? 'مفعل ✓' : 'استبدال النقاط'}
+                        </button>
+                      )}
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setUseLoyaltyPoints(!useLoyaltyPoints)}
-                    className={`px-3 py-1 rounded-lg font-bold text-[11px] ${
-                      useLoyaltyPoints
-                        ? 'bg-pink-600 text-white'
-                        : 'bg-white dark:bg-zinc-800 text-pink-600 dark:text-pink-400 border border-pink-500/30'
-                    }`}
-                  >
-                    {useLoyaltyPoints ? 'مفعل ✓' : 'استبدال النقاط'}
-                  </button>
+                  )}
+
+                  {loyaltyEval.earnedPointsOnOrder > 0 && (
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
+                      <span className="font-bold">
+                        ستكسب +{loyaltyEval.earnedPointsOnOrder.toLocaleString()} {loyaltyConfig.pointUnitName} من هذا الطلب
+                        {loyaltyEval.welcomeBonusApplied > 0 && ` (تشمل ${loyaltyEval.welcomeBonusApplied} ترحيبية)`}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-90">
+                        {loyaltyEval.tierRule.earnMultiplier > 1 ? `${loyaltyEval.tierRule.earnMultiplier}×` : loyaltyEval.tierRule.nameAr}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -726,7 +763,9 @@ ${order.customerNotes ? `ملاحظات: ${order.customerNotes}` : ''}`;
                 )}
                 {loyaltyDiscount > 0 && (
                   <div className="flex justify-between text-pink-600 dark:text-pink-400">
-                    <span>خصم نقاط الولاء ({loyaltyPointsUsed} نقطة):</span>
+                    <span>
+                      خصم {loyaltyConfig.programTitle} ({loyaltyPointsUsed.toLocaleString()} {loyaltyConfig.pointUnitName}):
+                    </span>
                     <span className="font-mono">-{formatPrice(loyaltyDiscount)}</span>
                   </div>
                 )}

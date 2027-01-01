@@ -622,6 +622,35 @@ export interface PopupModalConfig {
   showOncePerSession?: boolean;
 }
 
+export interface LoyaltyTierRule {
+  id: 'bronze' | 'silver' | 'gold' | 'vip';
+  nameAr: string;
+  minTotalSpent: number; // in YER
+  earnMultiplier: number; // e.g., 1, 1.25, 1.5, 2
+  perkSummary: string;
+}
+
+export interface LoyaltyProgramConfig {
+  enabled: boolean;
+  programTitle: string;
+  programSubtitle: string;
+  pointUnitName: string; // e.g., 'نقطة' or 'نقطة باشا'
+  earnSpendAmount: number; // spend X YER...
+  earnPointsPerStep: number; // ...to earn Y points
+  redeemPointValue: number; // 1 point = Z YER discount
+  minOrderToEarn: number; // minimum order subtotal (YER) to earn points
+  minOrderToRedeem: number; // minimum order subtotal (YER) to redeem points
+  minPointsToRedeem: number; // minimum customer points required to redeem
+  maxRedeemPercentOfOrder: number; // max % of eligible subtotal payable via points (1..100)
+  welcomeBonusPoints: number; // bonus points granted on customer's first order
+  allowWithCoupons: boolean; // whether points can be combined with discount coupons
+  earnOnShipping: boolean; // whether shipping fee counts toward earning points
+  applicableStores: StoreId[]; // empty = all stores
+  expiryDays: number; // 0 = never expires
+  termsAndConditions: string[];
+  tiers: LoyaltyTierRule[];
+}
+
 export interface AppSettings {
   storeNameAr: string;
   storeNameEn: string;
@@ -646,7 +675,8 @@ export interface AppSettings {
   freeShippingThreshold: number;
   defaultShippingFee: number;
   loyaltyPointsRatio: number; // 1 point per X spent
-  loyaltyRedeemRatio: number; // X points = 1 currency unit
+  loyaltyRedeemRatio: number; // 1 point = X YER discount
+  loyaltyConfig?: LoyaltyProgramConfig;
   receiptFooterMessage: string;
   demoMode: boolean;
 

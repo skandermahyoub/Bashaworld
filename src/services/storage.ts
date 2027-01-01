@@ -39,6 +39,12 @@ import {
   Poll,
   MagazineArticle,
 } from '../types';
+import {
+  calculateEarnedPoints,
+  getEffectiveLoyaltyConfig,
+  normalizeLoyaltyConfig,
+  resolveTierRule,
+} from '../utils/loyaltyEngine';
 
 import {
   INITIAL_STORES,
@@ -1243,6 +1249,11 @@ export class StorageService {
       popupConfig: { ...DEFAULT_SETTINGS.popupConfig, ...(saved.popupConfig || {}) } as any,
       exchangeRates: { ...DEFAULT_SETTINGS.exchangeRates, ...(saved.exchangeRates || {}) } as any,
       socialLinks: { ...DEFAULT_SETTINGS.socialLinks, ...(saved.socialLinks || {}) },
+      loyaltyConfig: normalizeLoyaltyConfig(
+        saved.loyaltyConfig,
+        saved.loyaltyPointsRatio,
+        saved.loyaltyRedeemRatio
+      ),
     };
   }
 
@@ -2409,7 +2420,8 @@ export class StorageService {
     spentAmount: number,
     preferredStore?: StoreId,
     redeemedPoints = 0,
-    syncToCloud = true
+    syncToCloud = true,
+    options?: { subtotal?: number; shippingFee?: number; storeIds?: StoreId[] }
   ): void {
     if (!customerId) return;
     const customers = this.getCustomers();
@@ -2417,6 +2429,8 @@ export class StorageService {
     if (idx === -1) return;
 
     const c = customers[idx];
+    const wasFirstOrder = c.ordersCount === 0;
+    const previousTier = c.tier;
     c.ordersCount += 1;
     c.totalSpent += spentAmount;
     c.averageOrderValue = Math.round(c.totalSpent / c.ordersCount);
@@ -2424,13 +2438,19 @@ export class StorageService {
     if (preferredStore) c.preferredStoreId = preferredStore;
 
     const settings = this.getSettings();
-    const earnedPoints = Math.floor(spentAmount / (settings.loyaltyPointsRatio || 500));
-    c.loyaltyPoints = Math.max(0, c.loyaltyPoints - redeemedPoints + earnedPoints);
+    const loyaltyConfig = getEffectiveLoyaltyConfig(settings);
+    const earnResult = calculateEarnedPoints({
+      subtotal: options?.subtotal ?? spentAmount,
+      total: spentAmount,
+      shippingFee: options?.shippingFee ?? 0,
+      customerTier: previousTier,
+      isFirstOrder: wasFirstOrder,
+      storeIds: options?.storeIds ?? (preferredStore ? [preferredStore] : undefined),
+      config: loyaltyConfig,
+    });
 
-    if (c.totalSpent >= 250000) c.tier = 'vip';
-    else if (c.totalSpent >= 100000) c.tier = 'gold';
-    else if (c.totalSpent >= 40000) c.tier = 'silver';
-    else c.tier = 'bronze';
+    c.loyaltyPoints = Math.max(0, c.loyaltyPoints - redeemedPoints + earnResult.totalEarned);
+    c.tier = resolveTierRule(c.totalSpent, loyaltyConfig).id;
 
     customers[idx] = c;
     setJSON(KEYS.CUSTOMERS, customers);
@@ -2794,7 +2814,18 @@ export class StorageService {
 
       // Sync local customer cache only (server RPC already updated customers table)
       if (order.customerId) {
-        this.updateCustomerStats(order.customerId, order.total, order.items[0]?.storeId, order.loyaltyPointsUsed || 0, false);
+        this.updateCustomerStats(
+          order.customerId,
+          order.total,
+          order.items[0]?.storeId,
+          order.loyaltyPointsUsed || 0,
+          false,
+          {
+            subtotal: order.subtotal,
+            shippingFee: order.shippingFee,
+            storeIds: order.items.map((i) => i.storeId),
+          }
+        );
       }
 
       return order;
@@ -2936,7 +2967,18 @@ export class StorageService {
       setJSON(KEYS.PROCESSED_OPS, processed);
     }
 
-    this.updateCustomerStats(custId, order.total, data.items[0]?.storeId, data.loyaltyPointsUsed || 0, false);
+    this.updateCustomerStats(
+      custId,
+      order.total,
+      data.items[0]?.storeId,
+      data.loyaltyPointsUsed || 0,
+      false,
+      {
+        subtotal: order.subtotal,
+        shippingFee: order.shippingFee,
+        storeIds: order.items.map((i) => i.storeId),
+      }
+    );
 
     this.createDelivery(
       {

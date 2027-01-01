@@ -58,6 +58,7 @@ import {
   ChevronRight,
   Menu,
   HelpCircle,
+  Award,
 } from 'lucide-react';
 import { ProductFormModal } from './ProductFormModal';
 import { ProductImportModal } from './ProductImportModal';
@@ -72,6 +73,8 @@ import { SuppliersTab } from './tabs/SuppliersTab';
 import { PurchasingTab } from './tabs/PurchasingTab';
 import { ReturnsTab } from './tabs/ReturnsTab';
 import { CouponsTab } from './tabs/CouponsTab';
+import { LoyaltyTab } from './tabs/LoyaltyTab';
+import { OrdersTab } from './tabs/OrdersTab';
 import { ExpensesTab } from './tabs/ExpensesTab';
 import { ReportsTab } from './tabs/ReportsTab';
 import { TeamTab } from './tabs/TeamTab';
@@ -89,7 +92,12 @@ import { StorageService, LEGACY_DEMO_PRODUCT_IDS } from '../../services/storage'
 import { REAL_PRODUCTS_CATALOG } from '../../data/realProductsCatalog';
 import { resolveReceiptViewUrl } from '../../services/mediaService';
 import { exportWorkbookToXlsx } from '../../utils/excelExport';
-import { getOrderStatusLabel, getPaymentMethodLabel } from '../../utils/orderStatus';
+import {
+  getOrderStatusBadgeClass,
+  getOrderStatusLabel,
+  getPaymentMethodLabel,
+  isCurrentOrderStatus,
+} from '../../utils/orderStatus';
 import {
   StoreId,
   Order,
@@ -389,7 +397,7 @@ export const AdminLayout: React.FC = () => {
       title: 'الرئيسية والمبيعات',
       items: [
         { id: 'command_center', label: 'مركز القيادة', icon: LayoutDashboard },
-        { id: 'orders', label: 'الطلبات والمبيعات', icon: ShoppingCart, badge: orders.filter(o => o.status === 'pending').length },
+        { id: 'orders', label: 'الطلبات والمبيعات', icon: ShoppingCart, badge: orders.filter((o) => isCurrentOrderStatus(o.status)).length },
         { id: 'delivery', label: 'شحنات التوصيل', icon: Truck },
         { id: 'returns', label: 'المرتجعات', icon: RotateCcw },
         { id: 'customers', label: 'العملاء CRM', icon: Users },
@@ -414,6 +422,7 @@ export const AdminLayout: React.FC = () => {
         { id: 'hero_slides', label: 'السلايدر والبنرات', icon: ImageIcon },
         { id: 'offers', label: 'العروض الإعلانية', icon: Sparkles },
         { id: 'coupons', label: 'كوبونات الخصم', icon: Tag },
+        { id: 'loyalty', label: 'برنامج ونقاط الولاء', icon: Award },
         { id: 'polls', label: 'استطلاعات الرأي', icon: BarChart3 },
         { id: 'magazine', label: 'مجلة عالم الباشا', icon: BookOpen },
       ],
@@ -456,6 +465,7 @@ export const AdminLayout: React.FC = () => {
     wallets: 'reports.financial',
     hero_slides: 'settings.manage',
     coupons: 'coupons.manage',
+    loyalty: 'settings.manage',
     offers: 'coupons.manage',
     polls: 'coupons.manage',
     magazine: 'settings.manage',
@@ -972,26 +982,42 @@ export const AdminLayout: React.FC = () => {
                   </div>
 
                   <div className="space-y-2">
-                    {orders.slice(0, 4).map((o) => (
-                      <div
-                        key={o.id}
-                        className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-white">{o.orderNumber}</span>
-                            <span className="text-zinc-400">· {o.customerName}</span>
+                    {orders.slice(0, 4).map((o) => {
+                      const isCurrent = isCurrentOrderStatus(o.status);
+                      return (
+                        <div
+                          key={o.id}
+                          className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs gap-2"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                  isCurrent
+                                    ? 'bg-pink-500/15 text-pink-300 border-pink-500/30'
+                                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                                }`}
+                              >
+                                {isCurrent ? 'حالي' : 'سابق'}
+                              </span>
+                              <span className="font-mono font-bold text-white">{o.orderNumber}</span>
+                              <span className="text-zinc-400">· {o.customerName}</span>
+                            </div>
+                            <p className="text-[11px] text-zinc-500 mt-0.5">{o.customerCity} - {o.items.length} أصناف</p>
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">{o.customerCity} - {o.items.length} أصناف</p>
+                          <div className="text-left shrink-0">
+                            <span className="font-black text-pink-400 font-mono tabular-nums">{formatPrice(o.total)}</span>
+                            <span
+                              className={`block text-[10px] px-2 py-0.5 rounded border mt-1 font-bold ${getOrderStatusBadgeClass(
+                                o.status
+                              )}`}
+                            >
+                              {getOrderStatusLabel(o.status)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-left">
-                          <span className="font-black text-pink-400">{formatPrice(o.total)}</span>
-                          <span className="block text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 mt-1">
-                            {o.status}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1023,210 +1049,13 @@ export const AdminLayout: React.FC = () => {
             </div>
           )}
 
-          {/* 2. ORDERS MANAGEMENT */}
+          {/* 2. ORDERS MANAGEMENT (SEPARATED ACTIVE VS ARCHIVED WORKSPACE) */}
           {adminTab === 'orders' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-white">إدارة دورة حياة الطلبات</h1>
-                  <p className="text-xs text-zinc-400">
-                    متابعة وتأكيد وتجهيز وتسليم الطلبات مع خط زمني متكامل
-                  </p>
-                </div>
-                <button
-                  onClick={() => {
-                    const today = new Date().toISOString().split('T')[0];
-                    exportWorkbookToXlsx(`albasha-orders-${today}.xlsx`, [
-                      {
-                        name: 'الطلبات الإلكترونية',
-                        rows: orders.map((o) => ({
-                          'رقم الطلب': o.orderNumber,
-                          'العميل': o.customerName,
-                          'الهاتف': o.customerPhone,
-                          'المدينة': o.customerCity,
-                          'المنطقة': o.customerArea || '',
-                          'الحالة': getOrderStatusLabel(o.status),
-                          'طريقة الدفع': getPaymentMethodLabel(o.paymentMethod),
-                          'الشحن': o.shippingFee || 0,
-                          'الخصم': o.discount || 0,
-                          'الإجمالي': o.total || 0,
-                          'التاريخ': o.createdAt ? new Date(o.createdAt).toLocaleDateString('ar-YE') : '',
-                        })),
-                      },
-                    ]);
-                    showToast({ type: 'success', title: 'تم تصدير قائمة الطلبات إلى Excel' });
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-bold text-xs transition"
-                >
-                  <Download className="w-4 h-4 text-emerald-400" />
-                  <span>تصدير Excel</span>
-                </button>
-              </div>
-
-              {orders.length === 0 ? (
-                <div className="py-20 text-center text-zinc-500">
-                  <ShoppingCart className="w-12 h-12 mx-auto text-zinc-700 mb-2" />
-                  <p className="text-sm font-bold">لا توجد طلبات مسجلة بعد</p>
-                  <p className="text-xs">سيظهر أي طلب يجريه العميل من المتجر هنا فورًا</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {orders.map((order) => (
-                    <div
-                      key={order.id}
-                      className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4"
-                    >
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-                        <div>
-                          <div className="flex items-center gap-3">
-                            <span className="text-base font-mono font-black text-pink-400">{order.orderNumber}</span>
-                            <span className="text-xs font-bold text-white">{order.customerName}</span>
-                            <span className="text-xs text-zinc-400 font-mono">({order.customerPhone})</span>
-                          </div>
-                          <p className="text-xs text-zinc-400 mt-1">
-                            العنوان: {order.customerCity} - {order.customerAddress}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-white tabular-nums">{formatPrice(order.total)}</span>
-                          {/* Status Stepper Dropdown */}
-                          <select
-                            value={order.status}
-                            disabled={!can('orders.manage') && !can('orders.delivery_status')}
-                            onChange={(e) => {
-                              if (!can('orders.manage') && !can('orders.delivery_status')) return;
-                              StorageService.updateOrderStatus(order.id, e.target.value as OrderStatus, userProfile?.displayName || currentUser.name);
-                              refreshData();
-                              showToast({ type: 'success', title: `تم تحديث حالة الطلب إلى: ${e.target.value}` });
-                            }}
-                            className="bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-200 focus:outline-none font-bold disabled:opacity-50"
-                          >
-                            <option value="pending">قيد التأكيد (Pending)</option>
-                            <option value="confirmed">مؤكد (Confirmed)</option>
-                            <option value="preparing">قيد التجهيز (Preparing)</option>
-                            <option value="ready">جاهز للشحن (Ready)</option>
-                            <option value="out_for_delivery">خرج للتوصيل (Out)</option>
-                            <option value="delivered">تم التسليم (Delivered)</option>
-                            <option value="cancelled">إلغاء الطلب (Cancelled)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Payment Proof Verification + GPS + Delivery OTP Bar */}
-                      {(order.transferReference || order.transferReceiptUrl || order.customerLocation?.mapsUrl || order.deliveryOtp) && (
-                        <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-                          <div className="flex flex-wrap items-center gap-3">
-                            {order.walletName && (
-                              <span className="text-zinc-300">
-                                المحفظة: <strong className="text-pink-400">{order.walletName}</strong>
-                              </span>
-                            )}
-                            {order.transferReference && (
-                              <span className="text-zinc-300 font-mono">
-                                المرجع: <strong className="text-cyan-400">{order.transferReference}</strong>
-                              </span>
-                            )}
-                            {order.transferReceiptUrl && (
-                              <button
-                                type="button"
-                                disabled={isLoadingReceipt}
-                                onClick={() => handleOpenReceipt(order.transferReceiptUrl!)}
-                                className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-pink-300 font-bold disabled:opacity-50"
-                              >
-                                {isLoadingReceipt ? 'جارٍ التحميل...' : 'عرض صورة الإيصال'}
-                              </button>
-                            )}
-                            {order.customerLocation?.mapsUrl && (
-                              <a
-                                href={order.customerLocation.mapsUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold flex items-center gap-1"
-                              >
-                                <Navigation className="w-3 h-3" />
-                                <span>موقع GPS</span>
-                              </a>
-                            )}
-                            {order.deliveryOtp && (
-                              <span className="px-2 py-0.5 rounded bg-zinc-800 text-emerald-300 font-mono font-bold flex items-center gap-1">
-                                <KeyRound className="w-3 h-3" />
-                                OTP: {order.deliveryOtp}
-                              </span>
-                            )}
-                          </div>
-
-                          {order.paymentVerificationStatus === 'pending_review' && can('orders.manage') && (
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => {
-                                  StorageService.verifyOrderPayment(order.id, 'verified', userProfile?.displayName || currentUser.name);
-                                  refreshData();
-                                  showToast({ type: 'success', title: `تم اعتماد الدفع للطلب ${order.orderNumber}` });
-                                }}
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>اعتماد الحوالة</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  StorageService.verifyOrderPayment(order.id, 'rejected', userProfile?.displayName || currentUser.name);
-                                  refreshData();
-                                  showToast({ type: 'warning', title: `تم رفض إثبات الدفع للطلب ${order.orderNumber}` });
-                                }}
-                                className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-bold flex items-center gap-1"
-                              >
-                                <XCircle className="w-3.5 h-3.5" />
-                                <span>رفض</span>
-                              </button>
-                            </div>
-                          )}
-
-                          {order.paymentVerificationStatus === 'verified' && (
-                            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
-                              تم اعتماد الدفع ✓
-                            </span>
-                          )}
-                          {order.paymentVerificationStatus === 'rejected' && (
-                            <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 font-bold">
-                              الحوالة مرفوضة ✗
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Items */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        {order.items.map((item, idx) => (
-                          <div key={idx} className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/80 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              {item.image && <img src={item.image} alt={item.nameAr} className="w-8 h-8 rounded object-cover" />}
-                              <span>{item.nameAr}</span>
-                            </div>
-                            <span className="font-mono text-zinc-400">{item.quantity} × {formatPrice(item.unitPrice)}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Timeline Events */}
-                      {order.timeline && order.timeline.length > 0 && (
-                        <div className="pt-2 border-t border-zinc-800/80">
-                          <span className="text-[11px] font-bold text-zinc-500 block mb-1">الخط الزمني للحالات:</span>
-                          <div className="flex flex-wrap gap-2 text-[10px]">
-                            {order.timeline.map((ev, i) => (
-                              <div key={i} className="px-2.5 py-1 rounded bg-zinc-950 text-zinc-400 border border-zinc-800">
-                                <strong>{ev.status}</strong> · {new Date(ev.timestamp).toLocaleTimeString('ar-SA')} ({ev.userName})
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <OrdersTab
+              selectedAdminStore={selectedAdminStore}
+              onOpenReceipt={handleOpenReceipt}
+              isLoadingReceipt={isLoadingReceipt}
+            />
           )}
 
           {/* 3. PRODUCTS & PRICING */}
@@ -1809,8 +1638,9 @@ export const AdminLayout: React.FC = () => {
           {/* 10. DELIVERY DISPATCH */}
           {adminTab === 'delivery' && <DeliveryTab />}
 
-          {/* 11. COUPONS & OFFERS & POLLS & MAGAZINE */}
+          {/* 11. COUPONS, LOYALTY, OFFERS, POLLS & MAGAZINE */}
           {adminTab === 'coupons' && <CouponsTab />}
+          {adminTab === 'loyalty' && <LoyaltyTab />}
           {adminTab === 'offers' && <OffersTab />}
           {adminTab === 'polls' && <PollsTab />}
           {adminTab === 'magazine' && <MagazineTab />}
