@@ -19,7 +19,7 @@ export interface AuthUser {
   emailVerified?: boolean;
 }
 
-const BOOTSTRAP_OWNER_EMAIL = 'skandermahyoub@gmail.com';
+const BOOTSTRAP_OWNER_EMAIL = 'almohmodeaihym@gmail.com';
 const VALID_ROLES: UserRole[] = ['owner', 'admin', 'cashier', 'inventory_manager', 'delivery'];
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -435,12 +435,50 @@ export class AuthService {
     if (!supabase) {
       throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
     }
-    if (!newPassword || newPassword.length < 6) {
-      throw new Error('يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.');
+    if (!newPassword || newPassword.length < 8) {
+      throw new Error('يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل.');
     }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
       throw new Error(translateAuthError(error));
+    }
+  }
+
+  /**
+   * Self-service password change for the currently signed-in account.
+   * Re-authenticates with the current password before applying the new password.
+   */
+  static async changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+    if (!supabase) {
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
+    }
+    if (!currentPassword) {
+      throw new Error('يرجى إدخال كلمة المرور الحالية أولاً.');
+    }
+    if (!newPassword || newPassword.length < 8) {
+      throw new Error('يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل.');
+    }
+    if (currentPassword === newPassword) {
+      throw new Error('يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمة المرور الحالية.');
+    }
+
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    const email = userData.user?.email?.trim().toLowerCase();
+    if (userErr || !email) {
+      throw new Error('انتهت جلسة التحقق أو لا يوجد بريد إلكتروني مرتبط بالحساب. يرجى تسجيل الدخول مجدداً.');
+    }
+
+    const { error: verifyErr } = await supabase.auth.signInWithPassword({
+      email,
+      password: currentPassword,
+    });
+    if (verifyErr) {
+      throw new Error('كلمة المرور الحالية غير صحيحة.');
+    }
+
+    const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
+    if (updateErr) {
+      throw new Error(translateAuthError(updateErr));
     }
   }
 

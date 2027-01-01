@@ -38,6 +38,7 @@ export interface AuthContextType {
   signInWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
   signOut: () => Promise<void>;
@@ -173,6 +174,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const changeOwnPassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    setAuthError(null);
+    try {
+      await AuthService.changeOwnPassword(currentPassword, newPassword);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر تغيير كلمة المرور';
+      setAuthError(msg);
+      throw err;
+    }
+  }, []);
+
   const clearPasswordRecovery = useCallback(() => {
     setIsPasswordRecovery(false);
   }, []);
@@ -258,6 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithGoogle,
         resetPassword,
         updatePassword,
+        changeOwnPassword,
         isPasswordRecovery,
         clearPasswordRecovery,
         signOut,

@@ -64,6 +64,7 @@ import { ProductFormModal } from './ProductFormModal';
 import { ProductImportModal } from './ProductImportModal';
 import { BulkImageZipModal } from './BulkImageZipModal';
 import { MissingPhotosUrlModal } from './MissingPhotosUrlModal';
+import { ChangePasswordModal } from './ChangePasswordModal';
 import { HeroSlidesTab } from './tabs/HeroSlidesTab';
 import { WalletsTab } from './tabs/WalletsTab';
 import { ShippingTab } from './tabs/ShippingTab';
@@ -139,6 +140,7 @@ export const AdminLayout: React.FC = () => {
   const [productsPage, setProductsPage] = useState<number>(1);
   const [movementsLimit, setMovementsLimit] = useState<number>(25);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState<boolean>(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState<boolean>(false);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [isLoadingReceipt, setIsLoadingReceipt] = useState<boolean>(false);
 
@@ -793,6 +795,18 @@ export const AdminLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setIsChangePasswordOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+                title="تغيير كلمة مرور حسابك الشخصي"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-pink-400" />
+                <span className="hidden sm:inline">كلمة المرور</span>
+              </button>
+            )}
+
             {adminTab !== 'guide' && (
               <button
                 type="button"
@@ -1853,6 +1867,10 @@ export const AdminLayout: React.FC = () => {
           </div>
         </div>
       )}
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+      />
     </div>
   );
 };

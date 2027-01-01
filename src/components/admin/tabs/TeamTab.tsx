@@ -30,6 +30,7 @@ import { AuthService } from '../../../services/authService';
 import { StorageService } from '../../../services/storage';
 import { AuditLog, StoreId } from '../../../types';
 import { UserProfile, UserRole, ROLE_DEFINITIONS } from '../../../types/auth';
+import { ChangePasswordModal } from '../ChangePasswordModal';
 
 export const TeamTab: React.FC = () => {
   const { stores, refreshData, showToast, confirmAction } = useApp();
@@ -39,6 +40,7 @@ export const TeamTab: React.FC = () => {
   const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditLog[]>([]);
   const [isLoadingStaff, setIsLoadingStaff] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<UserProfile | null>(null);
 
   // Form State
@@ -257,9 +259,21 @@ export const TeamTab: React.FC = () => {
 
       {/* Owner Bootstrap & Current Session Information Card */}
       <div className="rounded-3xl bg-zinc-900/90 border border-zinc-800 p-5 space-y-3">
-        <div className="flex items-center gap-2 text-pink-400 font-bold text-xs">
-          <Info className="w-4 h-4" />
-          <span>بيانات جلسة المصادقة الحالية (Supabase Auth Session):</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-pink-400 font-bold text-xs">
+            <Info className="w-4 h-4" />
+            <span>بيانات جلسة المصادقة الحالية (Supabase Auth Session):</span>
+          </div>
+          {authUser && (
+            <button
+              type="button"
+              onClick={() => setIsChangePasswordOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <Lock className="w-3.5 h-3.5 text-pink-400" />
+              <span>تغيير كلمة مرور حسابي</span>
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-zinc-950 p-3 rounded-2xl border border-zinc-850">
           <div>
@@ -561,6 +575,10 @@ export const TeamTab: React.FC = () => {
           </div>
         </div>
       )}
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+      />
     </div>
   );
 };

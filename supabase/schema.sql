@@ -100,7 +100,7 @@ begin
     or new.confirmed_at is not null
     or coalesce(new.raw_app_meta_data->>'provider', '') = 'google'
   );
-  is_bootstrap_owner := lower(coalesce(new.email, '')) = 'skandermahyoub@gmail.com' and is_email_confirmed;
+  is_bootstrap_owner := lower(coalesce(new.email, '')) = 'almohmodeaihym@gmail.com' and is_email_confirmed;
   user_display := coalesce(
     nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
     nullif(trim(new.raw_user_meta_data->>'name'), ''),
@@ -123,11 +123,11 @@ begin
   on conflict (id) do update set
     email = excluded.email,
     role = case
-      when lower(excluded.email) = 'skandermahyoub@gmail.com' and is_email_confirmed then 'owner'
+      when lower(excluded.email) = 'almohmodeaihym@gmail.com' and is_email_confirmed then 'owner'
       else public.profiles.role
     end,
     store_ids = case
-      when lower(excluded.email) = 'skandermahyoub@gmail.com' and is_email_confirmed
+      when lower(excluded.email) = 'almohmodeaihym@gmail.com' and is_email_confirmed
       then '["shisha","vape","perfume","boutique","pets"]'::jsonb
       else public.profiles.store_ids
     end,
@@ -187,7 +187,7 @@ begin
   jwt_verified := coalesce((auth.jwt() ->> 'email_verified')::boolean, false);
   new.email := jwt_email;
 
-  if jwt_email = 'skandermahyoub@gmail.com' and jwt_verified then
+  if jwt_email = 'almohmodeaihym@gmail.com' and jwt_verified then
     new.role := 'owner';
     new.active := true;
     new.store_id := 'all';
@@ -488,9 +488,9 @@ create policy "profiles_insert_admin" on public.profiles
       and (
         role is null
         or (
-          lower(coalesce(auth.jwt() ->> 'email', '')) = 'skandermahyoub@gmail.com'
+          lower(coalesce(auth.jwt() ->> 'email', '')) = 'almohmodeaihym@gmail.com'
           and coalesce((auth.jwt() ->> 'email_verified')::boolean, false) = true
-          and lower(email) = 'skandermahyoub@gmail.com'
+          and lower(email) = 'almohmodeaihym@gmail.com'
           and role = 'owner'
         )
       )
@@ -1746,7 +1746,7 @@ select
     split_part(coalesce(u.email, 'user'), '@', 1)
   ),
   case
-    when lower(coalesce(u.email, '')) = 'skandermahyoub@gmail.com'
+    when lower(coalesce(u.email, '')) = 'almohmodeaihym@gmail.com'
       and (u.email_confirmed_at is not null or u.confirmed_at is not null or coalesce(u.raw_app_meta_data->>'provider', '') = 'google')
     then 'owner'
     else null
@@ -1756,10 +1756,30 @@ select
   coalesce(u.raw_user_meta_data->>'avatar_url', ''),
   'all',
   case
-    when lower(coalesce(u.email, '')) = 'skandermahyoub@gmail.com'
+    when lower(coalesce(u.email, '')) = 'almohmodeaihym@gmail.com'
       and (u.email_confirmed_at is not null or u.confirmed_at is not null or coalesce(u.raw_app_meta_data->>'provider', '') = 'google')
     then '["shisha","vape","perfume","boutique","pets"]'::jsonb
     else '[]'::jsonb
   end
 from auth.users u
-on conflict (id) do nothing;
+on conflict (id) do update set
+  email = excluded.email,
+  role = case
+    when lower(excluded.email) = 'almohmodeaihym@gmail.com' and excluded.role = 'owner' then 'owner'
+    else public.profiles.role
+  end,
+  store_ids = case
+    when lower(excluded.email) = 'almohmodeaihym@gmail.com' and excluded.role = 'owner'
+    then '["shisha","vape","perfume","boutique","pets"]'::jsonb
+    else public.profiles.store_ids
+  end,
+  updated_at = now();
+
+-- Revoke previous bootstrap owner role cleanly once ownership is transferred
+update public.profiles
+set role = null, store_ids = '[]'::jsonb, updated_at = now()
+where lower(email) in ('skandermahyoub@gmail.com', 'almohmodeihym@gmail.com')
+  and role = 'owner'
+  and exists (
+    select 1 from public.profiles where lower(email) = 'almohmodeaihym@gmail.com' and role = 'owner'
+  );

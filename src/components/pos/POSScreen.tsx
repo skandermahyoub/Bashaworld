@@ -38,6 +38,7 @@ import {
   Wallet,
   History,
   Layers,
+  HelpCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -53,6 +54,7 @@ import {
 } from '../../types';
 import { CameraBarcodeModal } from './CameraBarcodeModal';
 import { ReceiptBarcodeSvg, ReceiptQrImage } from './ReceiptCodes';
+import { AdminGuideTab } from '../admin/tabs/AdminGuideTab';
 import { getPaymentMethodLabel } from '../../utils/orderStatus';
 
 interface POSItem {
@@ -118,6 +120,7 @@ export const POSScreen: React.FC = () => {
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isHeldCartsModalOpen, setIsHeldCartsModalOpen] = useState(false);
   const [isRecentInvoicesOpen, setIsRecentInvoicesOpen] = useState(false);
+  const [isCashierGuideOpen, setIsCashierGuideOpen] = useState(false);
 
   const [lastInvoice, setLastInvoice] = useState<Invoice | null>(null);
   const [heldCarts, setHeldCarts] = useState<HeldPOSCart[]>(() => StorageService.getHeldCarts());
@@ -765,6 +768,15 @@ export const POSScreen: React.FC = () => {
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">كاميرا</span>
+          </button>
+
+          <button
+            onClick={() => setIsCashierGuideOpen(true)}
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-emerald-400 border border-zinc-700 text-xs font-bold transition"
+            title="دليل استخدام نقطة البيع للكاشير"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">دليل الكاشير</span>
           </button>
         </div>
       </div>
@@ -1889,6 +1901,38 @@ export const POSScreen: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Dedicated Cashier Role User Guide Modal */}
+      {isCashierGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setIsCashierGuideOpen(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[88vh] bg-zinc-950 border border-zinc-800 rounded-3xl overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900 shrink-0">
+              <span className="text-sm font-black text-white flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-emerald-400" />
+                <span>دليل استخدام نقطة البيع (الكاشير)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsCashierGuideOpen(false)}
+                className="p-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <AdminGuideTab
+                forcedRole="cashier"
+                onNavigateDone={() => setIsCashierGuideOpen(false)}
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>
