@@ -21,6 +21,78 @@ export interface AuthUser {
 
 const BOOTSTRAP_OWNER_EMAIL = 'skandermahyoub@gmail.com';
 const VALID_ROLES: UserRole[] = ['owner', 'admin', 'cashier', 'inventory_manager', 'delivery'];
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function buildAuthRedirectUrl(path: '/account' | '/' = '/account'): string {
+  if (typeof window === 'undefined') return path;
+  return `${window.location.origin}${path}`;
+}
+
+export function translateAuthError(rawError: unknown): string {
+  const msg = rawError instanceof Error ? rawError.message : String(rawError || '');
+  const lower = msg.toLowerCase();
+
+  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
+    return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  }
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('email_exists')
+  ) {
+    return 'هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول أو استخدام خيار نسيت كلمة المرور.';
+  }
+  if (lower.includes('email not confirmed') || lower.includes('email_not_confirmed')) {
+    return 'يرجى تأكيد بريدك الإلكتروني أولاً عبر الرابط المرسل إليك ثم إعادة المحاولة.';
+  }
+  if (
+    lower.includes('password should be at least') ||
+    lower.includes('weak_password') ||
+    lower.includes('password is too short')
+  ) {
+    return 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.';
+  }
+  if (lower.includes('new password should be different')) {
+    return 'يجب أن تكون كلمة المرور الجديدة مختلفة عن السابقة.';
+  }
+  if (
+    lower.includes('over_email_send_rate_limit') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('for security purposes, you can only request this after')
+  ) {
+    return 'تم إرسال عدة طلبات متتالية. يرجى الانتظار دقيقة ثم المحاولة مجدداً.';
+  }
+  if (lower.includes('signups not allowed') || lower.includes('signup_disabled')) {
+    return 'إنشاء الحسابات الجديدة موقوف مؤقتاً من إعدادات المتجر.';
+  }
+  if (lower.includes('unable to validate email') || lower.includes('invalid email')) {
+    return 'صيغة البريد الإلكتروني غير صحيحة.';
+  }
+  if (lower.includes('database error saving new user')) {
+    return 'تعذر حفظ بيانات الحساب في قاعدة البيانات. يرجى المحاولة بعد قليل أو إبلاغ إدارة المتجر.';
+  }
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('network') ||
+    lower.includes('fetch failed')
+  ) {
+    return 'تعذر الاتصال بالخادم. تأكد من اتصالك بالإنترنت وحاول مجدداً.';
+  }
+  if (lower.includes('user not found')) {
+    return 'لم يتم العثور على حساب مرتبط بهذا البريد الإلكتروني.';
+  }
+  if (lower.includes('auth session missing')) {
+    return 'انتهت جلسة التحقق. يرجى تسجيل الدخول مجدداً.';
+  }
+  if (lower.includes('provider is not enabled')) {
+    return 'طريقة تسجيل الدخول هذه غير مفعلة حالياً.';
+  }
+  if (msg.trim()) {
+    return msg;
+  }
+  return 'حدث خطأ أثناء معالجة الحساب. يرجى المحاولة مجدداً.';
+}
 
 export function mapSupabaseUser(user: SupabaseAuthUser | null): AuthUser | null {
   if (!user) return null;
@@ -104,40 +176,45 @@ export class AuthService {
     }
 
     let isMounted = true;
+    let authSeq = 0;
+    let pendingTimer: number | null = null;
 
     const handleSessionUser = async (rawUser: SupabaseAuthUser | null) => {
+      const seq = ++authSeq;
       const mappedUser = mapSupabaseUser(rawUser);
       if (!mappedUser) {
-        if (isMounted) onProfileLoaded(null, null);
+        if (isMounted && seq === authSeq) onProfileLoaded(null, null);
         return;
       }
       try {
         const profile = await this.getUserProfile(mappedUser.uid, mappedUser);
-        if (isMounted) onProfileLoaded(mappedUser, profile);
+        if (isMounted && seq === authSeq) onProfileLoaded(mappedUser, profile);
       } catch (err) {
         console.error('[AuthService] Error fetching profile:', err);
         if (isBootstrapOwnerEmail(mappedUser.email, mappedUser.emailVerified)) {
-          if (isMounted) onProfileLoaded(mappedUser, buildBootstrapOwnerProfile(mappedUser));
+          if (isMounted && seq === authSeq) onProfileLoaded(mappedUser, buildBootstrapOwnerProfile(mappedUser));
           return;
         }
-        if (onError) onError(err);
-        if (isMounted) onProfileLoaded(mappedUser, null);
+        if (onError && isMounted && seq === authSeq) onError(new Error(translateAuthError(err)));
+        if (isMounted && seq === authSeq) onProfileLoaded(mappedUser, null);
       }
     };
 
     supabase.auth
       .getSession()
       .then(({ data, error }) => {
+        if (!isMounted) return;
         if (error) {
-          if (onError) onError(error);
-          if (isMounted) onProfileLoaded(null, null);
+          if (onError) onError(new Error(translateAuthError(error)));
+          onProfileLoaded(null, null);
           return;
         }
-        handleSessionUser(data.session?.user || null);
+        void handleSessionUser(data.session?.user || null);
       })
       .catch((err) => {
-        if (onError) onError(err);
-        if (isMounted) onProfileLoaded(null, null);
+        if (!isMounted) return;
+        if (onError) onError(new Error(translateAuthError(err)));
+        onProfileLoaded(null, null);
       });
 
     const {
@@ -146,11 +223,23 @@ export class AuthService {
       if (event === 'PASSWORD_RECOVERY' && onPasswordRecovery) {
         onPasswordRecovery();
       }
-      handleSessionUser(session?.user || null);
+      // Defer DB queries outside the auth callback to prevent Supabase JS internal lock deadlocks
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer);
+      }
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = null;
+        if (!isMounted) return;
+        void handleSessionUser(session?.user || null);
+      }, 0);
     });
 
     return () => {
       isMounted = false;
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
       subscription.unsubscribe();
     };
   }
@@ -205,21 +294,29 @@ export class AuthService {
     password: string
   ): Promise<{ user: AuthUser; profile: UserProfile | null }> {
     if (!supabase) {
-      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!SIMPLE_EMAIL_RE.test(cleanEmail)) {
+      throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
+    }
+    if (!password) {
+      throw new Error('يرجى إدخال كلمة المرور.');
     }
 
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
+      email: cleanEmail,
       password,
     });
 
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error));
     }
 
     const mapped = mapSupabaseUser(data.user);
     if (!mapped) {
-      throw new Error('تعذر استرجاع بيانات الحساب من Supabase');
+      throw new Error('تعذر استرجاع بيانات الحساب. يرجى المحاولة مجدداً.');
     }
 
     let profile: UserProfile | null = null;
@@ -244,23 +341,39 @@ export class AuthService {
     displayName?: string
   ): Promise<{ user: AuthUser | null; profile: UserProfile | null; needsEmailConfirmation: boolean }> {
     if (!supabase) {
-      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    if (!SIMPLE_EMAIL_RE.test(cleanEmail)) {
+      throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
+    }
+    if (!password || password.length < 6) {
+      throw new Error('يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.');
+    }
+
+    const cleanDisplayName = (displayName || '').trim().slice(0, 80) || cleanEmail.split('@')[0];
+
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
       options: {
-        emailRedirectTo: window.location.origin,
+        emailRedirectTo: buildAuthRedirectUrl('/account'),
         data: {
-          full_name: displayName?.trim() || cleanEmail.split('@')[0],
+          full_name: cleanDisplayName,
         },
       },
     });
 
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error));
+    }
+
+    // When email confirmations are enabled, Supabase returns identities: [] for existing accounts
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error(
+        'هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول أو استخدام خيار نسيت كلمة المرور.'
+      );
     }
 
     const mapped = mapSupabaseUser(data.user);
@@ -281,18 +394,18 @@ export class AuthService {
    */
   static async signInWithGoogle(): Promise<void> {
     if (!supabase) {
-      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
     }
 
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: window.location.origin,
+        redirectTo: buildAuthRedirectUrl('/account'),
       },
     });
 
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error));
     }
   }
 
@@ -301,17 +414,17 @@ export class AuthService {
    */
   static async resetPasswordForEmail(email: string): Promise<void> {
     if (!supabase) {
-      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!SIMPLE_EMAIL_RE.test(cleanEmail)) {
       throw new Error('يرجى إدخال بريد إلكتروني صحيح.');
     }
     const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: `${window.location.origin}/account`,
+      redirectTo: buildAuthRedirectUrl('/account'),
     });
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error));
     }
   }
 
@@ -320,14 +433,14 @@ export class AuthService {
    */
   static async updatePassword(newPassword: string): Promise<void> {
     if (!supabase) {
-      throw new Error('لم يتم ربط مفاتيح Supabase في البيئة بعد (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
+      throw new Error('لم يتم ربط خدمة الحسابات السحابية بعد. يرجى مراجعة إعدادات الاستضافة.');
     }
     if (!newPassword || newPassword.length < 6) {
       throw new Error('يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.');
     }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error));
     }
   }
 
@@ -336,7 +449,10 @@ export class AuthService {
    */
   static async signOut(): Promise<void> {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      console.warn('[AuthService] Sign out warning:', error.message);
+    }
   }
 
   /**

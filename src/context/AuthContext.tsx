@@ -180,14 +180,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = useCallback(async () => {
     setIsLoading(true);
     try {
-      await AuthService.signOut();
+      await AuthService.signOut().catch((err) => {
+        console.warn('[AuthContext] Sign out network notice:', err);
+      });
+    } finally {
       StorageService.clearSensitiveStaffData();
       setAuthUser(null);
       setUserProfile(null);
       setPreviewRoleState(null);
       setAuthError(null);
       prevSessionRef.current = { uid: null, isStaff: false };
-    } finally {
       setIsLoading(false);
     }
   }, []);

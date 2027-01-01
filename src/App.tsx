@@ -5,7 +5,7 @@
  * ALBASHA WORLD - Unified Commerce & Operations App Root
  */
 
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -20,21 +20,18 @@ import { CartDrawer } from './components/storefront/CartDrawer';
 import { MobileBottomNav } from './components/common/MobileBottomNav';
 import { PromoPopupModal } from './components/storefront/PromoPopupModal';
 import { PasswordRecoveryModal } from './components/common/PasswordRecoveryModal';
+import { ComparePage } from './components/storefront/ComparePage';
+import { OrderTrackingPage } from './components/storefront/OrderTrackingPage';
+import { CustomerAccountPage } from './components/storefront/CustomerAccountPage';
+import { lazyWithRetry } from './utils/chunkRecovery';
+import { ShieldAlert, LogIn, Copy, Check, RefreshCw, LogOut, Store, Loader2, Lock, AlertTriangle, User, ChevronDown } from 'lucide-react';
+import { Permission, ROLE_DEFINITIONS } from './types/auth';
 
-const ComparePage = lazy(() =>
-  import('./components/storefront/ComparePage').then((m) => ({ default: m.ComparePage }))
-);
-const POSScreen = lazy(() =>
+const POSScreen = lazyWithRetry(() =>
   import('./components/pos/POSScreen').then((m) => ({ default: m.POSScreen }))
 );
-const AdminLayout = lazy(() =>
+const AdminLayout = lazyWithRetry(() =>
   import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
-);
-const OrderTrackingPage = lazy(() =>
-  import('./components/storefront/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage }))
-);
-const CustomerAccountPage = lazy(() =>
-  import('./components/storefront/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage }))
 );
 
 const RouteLoadingFallback: React.FC = () => (
@@ -43,8 +40,6 @@ const RouteLoadingFallback: React.FC = () => (
     <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">جاري تحميل القسم...</p>
   </div>
 );
-import { ShieldAlert, LogIn, Copy, Check, RefreshCw, LogOut, Store, Loader2, Lock, AlertTriangle, User, ChevronDown } from 'lucide-react';
-import { Permission, ROLE_DEFINITIONS } from './types/auth';
 
 interface ProtectedRouteGateProps {
   children: React.ReactNode;

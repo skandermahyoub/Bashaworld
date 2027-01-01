@@ -16,12 +16,14 @@ import {
   Trash2,
   Package,
   Sparkles,
-  LogIn,
   LogOut,
   Mail,
   LayoutDashboard,
   Store,
   MessageCircle,
+  Eye,
+  EyeOff,
+  AlertTriangle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -50,10 +52,14 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
     setIsCartDrawerOpen,
   } = useApp();
   const { authUser, isAuthenticated, isSupabaseReady, signInWithEmail, signUpWithEmail, resetPassword, signOut, can, role } = useAuth();
+  const [accountName, setAccountName] = useState('');
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPass, setAccountPass] = useState('');
+  const [accountPassConfirm, setAccountPassConfirm] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [isSignUpMode, setIsSignUpMode] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   const [tab, setTab] = useState<'account' | 'wishlist'>(initialTab);
   const [phoneLookup, setPhoneLookup] = useState<string>(() => {
@@ -343,27 +349,76 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                   </div>
                 ) : (
                   <div className="space-y-2.5">
+                    {!isSupabaseReady && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>خدمة الحسابات السحابية غير مفعلة حالياً في إعدادات الاستضافة.</span>
+                      </div>
+                    )}
+                    {authFeedback && (
+                      <div
+                        className={`p-2.5 rounded-xl border text-[11px] font-bold leading-relaxed ${
+                          authFeedback.type === 'success'
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+                        }`}
+                      >
+                        {authFeedback.text}
+                      </div>
+                    )}
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        if (!accountEmail.trim() || !accountPass) return;
+                        setAuthFeedback(null);
+                        const cleanEmail = accountEmail.trim();
+                        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                          setAuthFeedback({ type: 'error', text: 'يرجى إدخال بريد إلكتروني صحيح.' });
+                          return;
+                        }
+                        if (!accountPass || accountPass.length < 6) {
+                          setAuthFeedback({
+                            type: 'error',
+                            text: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
+                          });
+                          return;
+                        }
+                        if (isSignUpMode) {
+                          if (!accountName.trim()) {
+                            setAuthFeedback({ type: 'error', text: 'يرجى إدخال اسمك الكامل.' });
+                            return;
+                          }
+                          if (accountPass !== accountPassConfirm) {
+                            setAuthFeedback({ type: 'error', text: 'كلمتا المرور غير متطابقتين.' });
+                            return;
+                          }
+                        }
                         try {
                           setAuthBusy(true);
                           if (isSignUpMode) {
-                            const res = await signUpWithEmail(accountEmail.trim(), accountPass);
+                            const res = await signUpWithEmail(cleanEmail, accountPass, accountName.trim());
+                            const successText = res.needsEmailConfirmation
+                              ? 'تم إنشاء الحساب! يرجى فتح بريدك الإلكتروني والضغط على رابط التأكيد لتفعيل الحساب.'
+                              : 'تم إنشاء الحساب وتسجيل الدخول بنجاح.';
+                            setAuthFeedback({ type: 'success', text: successText });
+                            setAccountPass('');
+                            setAccountPassConfirm('');
                             showToast({
                               type: 'success',
                               title: res.needsEmailConfirmation ? 'تحقق من بريدك لتأكيد الحساب' : 'تم إنشاء الحساب بنجاح',
                             });
                           } else {
-                            await signInWithEmail(accountEmail.trim(), accountPass);
+                            await signInWithEmail(cleanEmail, accountPass);
+                            setAccountPass('');
+                            setAuthFeedback(null);
                             showToast({ type: 'success', title: 'تم تسجيل الدخول بنجاح' });
                           }
                         } catch (err) {
+                          const errText = err instanceof Error ? err.message : 'تحقق من البيانات وحاول مجدداً';
+                          setAuthFeedback({ type: 'error', text: errText });
                           showToast({
                             type: 'error',
-                            title: 'تعذر الدخول',
-                            message: err instanceof Error ? err.message : 'تحقق من البيانات',
+                            title: isSignUpMode ? 'تعذر إنشاء الحساب' : 'تعذر الدخول',
+                            message: errText,
                           });
                         } finally {
                           setAuthBusy(false);
@@ -371,22 +426,61 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                       }}
                       className="space-y-2"
                     >
+                      {isSignUpMode && (
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={accountName}
+                          onChange={(e) => setAccountName(e.target.value)}
+                          placeholder="الاسم الكامل"
+                          className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
+                        />
+                      )}
                       <input
                         type="email"
+                        required
+                        autoComplete="email"
                         value={accountEmail}
                         onChange={(e) => setAccountEmail(e.target.value)}
                         placeholder="البريد الإلكتروني"
                         dir="ltr"
                         className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
                       />
-                      <input
-                        type="password"
-                        value={accountPass}
-                        onChange={(e) => setAccountPass(e.target.value)}
-                        placeholder="كلمة المرور"
-                        dir="ltr"
-                        className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showPass ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete={isSignUpMode ? 'new-password' : 'current-password'}
+                          value={accountPass}
+                          onChange={(e) => setAccountPass(e.target.value)}
+                          placeholder={isSignUpMode ? 'كلمة المرور (6 أحرف على الأقل)' : 'كلمة المرور'}
+                          dir="ltr"
+                          className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 pr-9 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPass((v) => !v)}
+                          aria-label={showPass ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                          className="absolute inset-y-0 right-2.5 flex items-center text-zinc-400 hover:text-pink-500 transition"
+                        >
+                          {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      {isSignUpMode && (
+                        <input
+                          type={showPass ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={accountPassConfirm}
+                          onChange={(e) => setAccountPassConfirm(e.target.value)}
+                          placeholder="تأكيد كلمة المرور"
+                          dir="ltr"
+                          className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-left font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-pink-500"
+                        />
+                      )}
                       <button
                         type="submit"
                         disabled={authBusy || !isSupabaseReady}
@@ -398,7 +492,11 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                       <div className="flex items-center justify-between gap-2 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => setIsSignUpMode((v) => !v)}
+                          onClick={() => {
+                            setIsSignUpMode((v) => !v);
+                            setAuthFeedback(null);
+                            setAccountPassConfirm('');
+                          }}
                           className="text-[10px] text-pink-600 dark:text-pink-400 hover:underline font-bold"
                         >
                           {isSignUpMode ? 'لديك حساب؟ سجل الدخول' : 'مستخدم جديد؟ أنشئ حساباً'}
@@ -408,22 +506,26 @@ export const CustomerAccountPage: React.FC<{ initialTab?: 'account' | 'wishlist'
                             type="button"
                             disabled={authBusy || !isSupabaseReady}
                             onClick={async () => {
+                              setAuthFeedback(null);
                               if (!accountEmail.trim()) {
-                                showToast({ type: 'warning', title: 'أدخل بريدك الإلكتروني أولاً لاستعادة كلمة المرور' });
+                                const msg = 'أدخل بريدك الإلكتروني أولاً لاستعادة كلمة المرور.';
+                                setAuthFeedback({ type: 'error', text: msg });
+                                showToast({ type: 'warning', title: msg });
                                 return;
                               }
                               try {
                                 setAuthBusy(true);
                                 await resetPassword(accountEmail.trim());
-                                showToast({
-                                  type: 'success',
-                                  title: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني',
-                                });
+                                const msg = 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.';
+                                setAuthFeedback({ type: 'success', text: msg });
+                                showToast({ type: 'success', title: msg });
                               } catch (err) {
+                                const errText = err instanceof Error ? err.message : 'تحقق من البريد الإلكتروني';
+                                setAuthFeedback({ type: 'error', text: errText });
                                 showToast({
                                   type: 'error',
                                   title: 'تعذر إرسال رابط الاستعادة',
-                                  message: err instanceof Error ? err.message : 'تحقق من البريد الإلكتروني',
+                                  message: errText,
                                 });
                               } finally {
                                 setAuthBusy(false);
